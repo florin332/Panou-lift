@@ -23,6 +23,16 @@ let webAuthenticated = false;
 let networkFormDirty = false;
 let serviceModeActive = false;
 let audioUploadBusy = false;
+const commandToggles = {
+  'display-test-toggle': {
+    startCommand: 'mb_32 1', stopCommand: 'mb_33',
+    startLabel: 'Test display', stopLabel: 'Oprire test display'
+  },
+  'counter-display-toggle': {
+    startCommand: 'mb_61 1', stopCommand: 'mb_62 1',
+    startLabel: 'Afiseaza contoare', stopLabel: 'Ascunde contoare'
+  }
+};
 
 const otaPhaseNames = ['Pregatit', 'Upload in curs...', 'Incarcat pe SD',
   'Verificare in curs...', 'Verificat', 'Instalare ceruta...',
@@ -130,7 +140,11 @@ async function refresh() {
     text('reset', resetReasonText(s.system.resetReason));
 
     text('frames', s.diagnostics.frames);
-    text('counting', s.diagnostics.counting ? 'Activ' : 'Oprit');
+    const counting = Boolean(s.diagnostics.counting);
+    text('counting', counting ? 'Activ' : 'Oprit');
+    const countingToggle = $('counting-toggle');
+    countingToggle.dataset.command = counting ? 'mb_64 1' : 'mb_63 1';
+    countingToggle.textContent = counting ? 'Opreste numararea' : 'Porneste numararea';
     text('valid', s.diagnostics.valid);
     text('crc', s.diagnostics.crc);
     text('timeouts', s.diagnostics.timeouts);
@@ -150,6 +164,16 @@ async function refresh() {
     $('settings').elements.lift.value = s.config.lift;
     $('settings').elements.gain.value = s.config.gain;
     serviceModeActive = Boolean(s.config.serviceMode);
+    const serviceToggle = $('service-toggle');
+    serviceToggle.textContent = serviceModeActive ? 'Iesire service' : 'Intrare service';
+    serviceToggle.dataset.command = serviceModeActive ? 'SRV EXIT' : 'SRV ENTER';
+    if (!serviceModeActive) {
+      Object.entries(commandToggles).forEach(([id, toggle]) => {
+        const button = $(id);
+        button.dataset.command = toggle.startCommand;
+        button.textContent = toggle.startLabel;
+      });
+    }
     updateOtaUi(s);
     updateAudioUi();
 
@@ -157,7 +181,10 @@ async function refresh() {
       ? 'Comenzile sunt dezactivate: parola WEB_UI_PASSWORD nu este configurata.'
       : webAuthenticated ? 'Autentificare reusita' : 'Introdu parola pentru a activa comenzile.');
     document.querySelectorAll('[data-command],#save-lift,#save-gain,#save-network')
-      .forEach(c => { c.disabled = !s.config.auth || !webAuthenticated; });
+      .forEach(c => {
+        c.disabled = !s.config.auth || !webAuthenticated ||
+          (c.hasAttribute('data-service-required') && !serviceModeActive);
+      });
     $('web-login-button').disabled = !s.config.auth;
     $('web-logout-button').disabled = !webAuthenticated;
   } catch (e) {
@@ -214,7 +241,17 @@ $('web-logout-button').onclick = () => {
   refresh();
 };
 document.querySelectorAll('[data-command]')
-  .forEach(b => { b.onclick = () => command('/api/service', b.dataset.command); });
+  .forEach(b => {
+    b.onclick = () => {
+      const toggle = commandToggles[b.id];
+      const starts = toggle && b.dataset.command === toggle.startCommand;
+      command('/api/service', b.dataset.command, () => {
+        if (!toggle) return;
+        b.dataset.command = starts ? toggle.stopCommand : toggle.startCommand;
+        b.textContent = starts ? toggle.stopLabel : toggle.startLabel;
+      });
+    };
+  });
 
 $('ota-file').onchange = () => updateOtaUi({});
 $('audio-file').onchange = updateAudioUi;

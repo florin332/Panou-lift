@@ -1,6 +1,6 @@
 // Presentation/ServiceMenu.cpp
 // Service Mode: date reale + chenar overlay (portocaliu/rosu)
-// Pagina COMM ramane pe ecran pana la mb_66 0 (manual din Service Box)
+// Pagina RawComm ramane pe ecran pana la mb_66 0 (manual din Service Box)
 
 #include "ServiceMenu.h"
 #include "ServiceProtocol.h"
@@ -401,7 +401,7 @@ static void drawCommPage(const SharedPanel &panel) {
     char liftPos[4];
     char liftDst[4];
 
-    Graphics::printMenuHeader(panelDisplay, "Comm. Ascensor", 0xFFE0, 2);
+    Graphics::printMenuHeader(panelDisplay, "RawComm", 0xFFE0, 2);
 
     Graphics::printCommLine(panelDisplay, 0, "Pos :", floorText(panel.lift1.pos, liftPos, sizeof(liftPos)), 0xFFFF);
     Graphics::printCommLine(panelDisplay, 1, "Dst :", panel.lift1.sj == Direction::Idle ? "--" : floorText(panel.lift1.etd, liftDst, sizeof(liftDst)), 0xFFFF);

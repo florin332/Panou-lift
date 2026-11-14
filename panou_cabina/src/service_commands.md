@@ -58,8 +58,8 @@ Panoul de cabină are un singur canal RX, deci Service Box trimite ținta `1`.
 | `mb_63 1` | Pornește numărarea; `ACK_63 1`. |
 | `mb_64 1` | Oprește numărarea fără să șteargă valorile; `ACK_64 1`. |
 | `mb_65 1` | Resetează valorile fără să schimbe starea ON/OFF; `ACK_65 1`. |
-| `mb_66 1` | Afișează pe LCD poziția, destinația, direcția, starea și ocuparea ascensorului; `ACK_66 1`. Necesită Service activ. |
-| `mb_66 0` | Închide pagina și revine la afișarea normală; `ACK_66 0`. Necesită Service activ. |
+| `mb_66 1` | Afișează pagina `RawComm` cu poziția, destinația, direcția, starea și ocuparea ascensorului; `ACK_66 1`. Necesită Service activ. |
+| `mb_66 0` | Închide pagina `RawComm` și revine la afișarea normală; `ACK_66 0`. Necesită Service activ. |
 
 ## Grup 8 — Audio SD
 

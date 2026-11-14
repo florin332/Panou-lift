@@ -51,7 +51,7 @@
       <label>Gateway<input name="gateway" inputmode="decimal" placeholder="192.168.1.1"></label>
       <label>DNS<input name="dns" inputmode="decimal" placeholder="192.168.1.1"></label>
       <div class="form-actions">
-        <button type="button" id="save-network" disabled>Salveaza</button>
+        <button type="button" id="save-network" data-service-required disabled>Salveaza</button>
       </div>
     </form>
   </section>
@@ -70,31 +70,25 @@
 
 
     <div class="actions">
-      <button data-command="SRV ENTER" disabled>Intrare service</button>
-      <button data-command="SRV EXIT" disabled>Iesire service</button>
-      <button data-command="mb_32 1" disabled>Test display</button>
-      <button data-command="mb_33" disabled>Oprire test</button>
-      <button data-command="mb_31 1" disabled>Reset display</button>
-      <button data-command="mb_66 1" disabled>Pagina comunicatie</button>
-      <button data-command="mb_66 0" disabled>Inchide pagina</button>
-      <button data-command="mb_61 1" disabled>Afiseaza contoare</button>
-      <button data-command="mb_62 1" disabled>Ascunde contoare</button>
-      <button data-command="mb_63 1" disabled>Porneste numarare</button>
-      <button data-command="mb_64 1" disabled>Opreste numarare</button>
-      <button data-command="mb_65 1" disabled>Reseteaza contoare</button>
-      <button data-command="mb_67" disabled>Stare afisaj</button>
-      <button data-command="mb_68" disabled>Stare contoare</button>
-      <button data-command="mb_30" disabled>Reset configuratie</button>
+      <button id="service-toggle" data-command="SRV ENTER" disabled>Intrare service</button>
+      <button id="display-test-toggle" data-command="mb_32 1" data-service-required disabled>Test display</button>
+      <button data-command="mb_31 1" data-service-required disabled>Reset display</button>
+      <button data-command="mb_66 1" data-service-required disabled>RawComm</button>
+      <button data-command="mb_66 0" data-service-required disabled>Inchide pagina</button>
+      <button id="counter-display-toggle" data-command="mb_61 1" data-service-required disabled>Afiseaza contoare</button>
+      <button id="counting-toggle" data-command="mb_63 1" data-service-required disabled>Porneste numarare</button>
+      <button data-command="mb_65 1" data-service-required disabled>Reseteaza contoare</button>
+      <button data-command="mb_30" data-service-required disabled>Reset configuratie</button>
     </div>
     <form id="settings">
       <label>Numar ascensor<input name="lift" type="number" min="1" max="65535" required></label>
       <div class="form-actions">
-        <button type="button" id="save-lift" disabled>Salveaza numarul</button>
+        <button type="button" id="save-lift" data-service-required disabled>Salveaza numarul</button>
       </div>
       
       <label>Gain audio<input name="gain" type="number" min="0" max="4" step="0.01" required></label>
       <div class="form-actions">
-        <button type="button" id="save-gain" disabled>Salveaza gain</button>
+        <button type="button" id="save-gain" data-service-required disabled>Salveaza gain</button>
       </div>
     </form>
 
