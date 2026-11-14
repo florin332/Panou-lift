@@ -22,11 +22,11 @@ A failed login returns `401` with a short reason that is also shown in the page:
 
 `GET /api/state` returns lift position, destination, direction and service state; uptime and reset reason; receive/error counters; current network address; and configured system/network settings.
 
-`POST /api/service` accepts one ASCII `text/plain` service command. Supported commands include service entry/exit, display test/reset, communication-page and receive-counter controls, lift number (`mb_11 <number>`), audio gain (`mb_12 <gain>`), and restoring defaults (`mb_30`). Commands use the same `ServiceProtocol` dispatcher as USB and the existing service TCP channel.
+`POST /api/service` accepts one ASCII `text/plain` service command. Supported commands include service entry/exit, display test/reset, communication-page and receive-counter controls, lift number (`mb_11 <number>`), audio gain (`mb_12 <gain>`), LittleFS WAV test playback (`mb_84 NN`, IDs `01`–`31`, Service Mode required), and restoring defaults (`mb_30`). Commands use the same `ServiceProtocol` dispatcher as USB and the existing service TCP channel.
 
 `POST /api/network` accepts `DHCP` or `STATIC <ip> <subnet> <gateway> <dns>`. Static values are validated and saved in a checksummed EEPROM record. The current network session is not interrupted; restart the panel to apply changes. The MAC and existing TCP listener roles/ports remain fixed.
 
-Only one HTTP client is serviced at a time. The web listener uses the fourth W5500 server socket alongside ports `2000`, `2004`, and `2005`.
+Only one HTTP client is serviced at a time. The web listener shares the W5500 socket pool with TCP ports `2000`, `2004`, `2005`, and `2006`.
 
 ## Firmware update (OTA via SD)
 
@@ -39,3 +39,11 @@ The service section exposes a three-phase update flow, visible after authenticat
 The UF2 file is kept on the card until the new firmware confirms a successful boot (first boot removes `/UPDATE/BOOT.PND` and the UI shows "boot confirmat"). A failed install leaves `/UPDATE/FAILED.TXT`, reported as the update error on next boot. `POST /api/update/cancel` abandons the flow. Progress and errors are exposed in `GET /api/state` under `update`.
 
 Recovery remains unchanged: physical BOOTSEL or the Service Box (`mb_02`). Filenames following the `<tip>_<hh>_<v.vv>` convention (e.g. `C_01_1.02.uf2`) are compatibility-checked against the panel identity; known mismatches are rejected.
+
+## Audio upload
+
+The authenticated Service Mode section accepts one WAV upload at a time (maximum 1 MiB). The filename must be `<ID>_<name>.wav`, with ID `01`-`31`, lowercase ASCII letters/digits/`_`/`-`, and a maximum length of 31 characters. The WAV must be RIFF/WAVE PCM mono, 16 kHz, 16-bit. The browser checks the WAV and sends CRC-32/ISO-HDLC of the complete file in `X-Audio-CRC32`; the panel recalculates it and validates the file again.
+
+The request waits without consuming its body until the active sound drains. New sounds are inhibited, the LCD shows a static update message, and Core 1 releases shared SPI0 before SD access. The validated file is promoted on SD, then copied directly to `/<ID>.wav` in the 2 MiB LittleFS partition. A matching LittleFS CRC skips the flash write; otherwise the copy is read back and checked before its in-RAM slot metadata is marked valid. The framework's LittleFS driver uses the RP2040 flash-safe other-core lockout during erase/program operations.
+
+The SD copy remains the recovery source. Each upload synchronizes only its requested ID to LittleFS; it does not copy unrelated WAVs from the SD card. Uploaded files are stored and validated but are not yet mapped to alarm, overload, stop, or other lift events.

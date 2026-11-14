@@ -12,7 +12,7 @@
 - Dupa upload sau stergere din interfata web, cardul se reindexeaza si cache-ul se actualizeaza, astfel incat noile sunete sa poata fi folosite fara restart/recompilare.
 - Cardul SD si LCD-ul impart SPI0; in arhitectura tinta, numai Core 1 acceseaza SPI0, iar Core 0 nu acceseaza SD/LCD.
 - Arhitectura tinta: Core 0 gestioneaza audio, evenimentele ALARM/OVERLOAD/RESET si W5500 pe SPI1; Core 1 gestioneaza SD si LCD pe SPI0, indexeaza cardul si actualizeaza cache-ul audio.
-- Tinta de latenta pentru pornirea sunetului la eveniment este sub 1 ms, folosind date preincarcate in RAM. Este o tinta de masurat pe hardware, nu o performanta confirmata.
+
 - La pornire si dupa modificari web, Core 1 valideaza antetele RIFF/WAVE si CRC-ul, apoi incarca integral in cache sunetele selectate. La eveniment, Core 0 reda din cache fara acces SD.
 - Sunetele din cache se publica spre Core 0 numai dupa ce sunt incarcate si validate complet. Trebuie definita o comutare sigura daca se actualizeaza un sunet in timp ce acesta este redat.
 - Cache-ul integral in RAM sau flash scoate latenta SD din calea pornirii si previne underrun-urile cauzate de citiri SD in timpul redarii. SPI0 ramane partajat la indexare/incarcare si intre accesul SD si LCD.
@@ -42,13 +42,16 @@ W5500 ramane pe SPI1 (GP12-GP15), separat de cardul SD si LCD. Tinta este SD la 
 
 ## Starea actuala
 
-- Driverul `Sound` reda cele trei WAV-uri incorporate in flash prin API-ul Arduino-Pico `I2S`; nu exista inca citire de pe SD sau cache audio incarcat de pe card.
+- Driverul `Sound` reda cele trei fallback-uri WAV incorporate in firmware prin API-ul Arduino-Pico `I2S`. Uploadul WAV din web, validarea CRC32 si copierea in LittleFS sunt implementate; asocierea sloturilor LittleFS la evenimentele lift si redarea lor dinamica raman neimplementate.
+- Interfata web accepta WAV-uri de maximum 1 MiB cu nume `<ID>_<nume>.wav`, valideaza RIFF/PCM mono 16 kHz/16-bit in browser si trimite CRC32/ISO-HDLC al intregului fisier. Panoul verifica din nou WAV-ul si CRC-ul dupa scrierea pe SD.
+- Daca exista o redare activa, serverul asteapta fara sa consume corpul uploadului; sunt inhibite sunetele noi. LCD-ul afiseaza un mesaj static, iar accesul SD este exclusiv pana la validarea si sincronizarea LittleFS.
+- LittleFS are o partitie de 2 MiB. Copia din LittleFS se suprascrie direct doar dupa validarea SD; CRC-ul copiei este recitit inainte ca slotul RAM sa devina valid. Daca CRC-ul este identic, scrierea flash este omisa. Fiecare upload sincronizeaza doar ID-ul cerut, fara copierea automata a tuturor WAV-urilor de pe SD.
 - La initializare sunt validate WAV-uri PCM mono, 16 kHz, 16-bit. Semnalul mono este duplicat pe canalele L/R I2S.
 - Iesirea audio este I2S catre MAX98357A, pe GP8 (BCLK), GP9 (LRCLK) si GP10 (DATA).
 - Rata de redare este 16 kHz, gain-ul foloseste setarile persistente existente, iar coada I2S este configurata la 8 x 256 frame-uri (8192 bytes).
 - Interfata `alarm()`, `overload()` si `liftStopped()` este folosita pentru cele trei sunete existente.
 - Un apel de redare nou inlocuieste clipul activ si incearca sa scrie noul clip in spatiul disponibil. Datele deja puse in coada I2S continua sa se redea, dar nu exista o coada de clipuri; partea veche care nu a fost deja pusa in coada poate fi abandonata. Politica pentru evenimente simultane ramane de stabilit.
-- Separarea pe nuclee este implementata pentru componentele existente: Core 0 detine modelul, evenimentele, audio si transportul USB/W5500; Core 1 detine LCD-ul si prezentarea. Accesul SD pe Core 1 si protocolul de publicare a cache-ului audio nu sunt implementate.
+- Separarea pe nuclee este implementata: Core 0 detine evenimentele, audio, web si transportul USB/W5500; Core 1 detine LCD-ul si accesul existent la SD. LittleFS foloseste lockout-ul flash-safe Arduino-Pico la fiecare erase/program; accesul web la SD foloseste handshake-ul exclusiv existent.
 - Build-ul si upload-ul `marble` raportate au avut exit code 0. Pornirea sub 1 ms, absenta underrun-urilor si actualizarea cache-ului nu sunt validate prin masuratori hardware.
 
 ## Ordinea pasilor

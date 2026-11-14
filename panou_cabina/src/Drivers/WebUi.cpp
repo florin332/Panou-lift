@@ -3,6 +3,7 @@
 #include "WebUi.h"
 
 #include "Config.h"
+#include "AudioStorageService.h"
 #include "ConfigurationService.h"
 #include "ServiceMenu.h"
 #include "ServiceProtocol.h"
@@ -29,6 +30,7 @@ namespace
     constexpr size_t BODY_SIZE = 96;
     constexpr uint32_t REQUEST_TIMEOUT_MS = 3000;
     constexpr uint32_t UPLOAD_TIMEOUT_MS = 30000;
+    constexpr uint32_t AUDIO_UPLOAD_TIMEOUT_MS = 120000;
     constexpr uint8_t POLL_BYTE_BUDGET = 96;
     constexpr uint8_t UPLOAD_CHUNK_BUDGET = 8;   // iteratii x 512 B per poll
 
@@ -44,6 +46,7 @@ namespace
         char origin[96] = {};
         char contentType[40] = {};
         char uploadFileName[48] = {};
+        char audioCrc32[16] = {};
         char body[BODY_SIZE] = {};
         size_t bodyLength = 0;
         size_t contentLength = 0;
@@ -52,6 +55,7 @@ namespace
         bool active = false;
         bool overflow = false;
         bool isUploadStream = false;   // POST /api/update/upload (binar)
+        bool isAudioUpload = false;
     };
 
     EthernetServer sServer(Config::Web::PORT);
@@ -245,6 +249,12 @@ namespace
             "mb_66 0", "mb_66 1", "mb_67", "mb_68", "mb_45", "mb_46", "mb_47"
         };
         for (const char *candidate : exact) if (strcmp(command, candidate) == 0) return true;
+        if (strncmp(command, "mb_84 ", 6) == 0 && strlen(command) == 8 &&
+            command[6] >= '0' && command[6] <= '9' &&
+            command[7] >= '0' && command[7] <= '9') {
+            const uint8_t id = static_cast<uint8_t>((command[6] - '0') * 10 + (command[7] - '0'));
+            if (id >= 1 && id <= 31) return true;
+        }
         if (strncmp(command, "mb_11 ", 6) == 0 || strncmp(command, "mb_12 ", 6) == 0) return true;
         return false;
     }
@@ -358,6 +368,11 @@ namespace
         sendText(400, "Bad Request", "Lipseste continutul UF2");
     }
 
+    void handleAudioUploadNoBody()
+    {
+        sendText(400, "Bad Request", "Lipseste continutul WAV");
+    }
+
     void handleService()
     {
         if (!requireAuth()) return;
@@ -393,11 +408,45 @@ namespace
     {
         if (!requireAuth() || !requireSameOrigin()) return;
         if (!ServiceMenu::isInServiceMode()) {
-            sendText(403, "Forbidden", "Intrati in Service Mode pentru upload firmware");
+            sendText(403, "Forbidden", sRequest.isAudioUpload
+                ? "Intrati in Service Mode pentru upload WAV"
+                : "Intrati in Service Mode pentru upload firmware");
             return;
         }
         if (strncmp(sRequest.contentType, "application/octet-stream", 24) != 0) {
             sendText(415, "Unsupported Media Type", "Trimiteti fisierul ca application/octet-stream");
+            return;
+        }
+        if (sRequest.isAudioUpload) {
+            UpdateService::Status updateStatus;
+            UpdateService::getStatus(updateStatus);
+            if (updateStatus.phase != UpdateService::Phase::Idle &&
+                updateStatus.phase != UpdateService::Phase::Failed &&
+                updateStatus.phase != UpdateService::Phase::Completed) {
+                sendText(409, "Conflict", "Operatia audio nu poate rula in timpul update-ului firmware");
+                return;
+            }
+            uint32_t expectedCrc = 0;
+            if (strlen(sRequest.audioCrc32) != 8) {
+                sendText(400, "Bad Request", "Lipseste headerul X-Audio-CRC32");
+                return;
+            }
+            for (size_t index = 0; index < 8; index++) {
+                const char value = sRequest.audioCrc32[index];
+                uint8_t digit;
+                if (value >= '0' && value <= '9') digit = static_cast<uint8_t>(value - '0');
+                else if (value >= 'a' && value <= 'f') digit = static_cast<uint8_t>(value - 'a' + 10);
+                else if (value >= 'A' && value <= 'F') digit = static_cast<uint8_t>(value - 'A' + 10);
+                else {
+                    sendText(400, "Bad Request", "Header CRC32 invalid");
+                    return;
+                }
+                expectedCrc = (expectedCrc << 4) | digit;
+            }
+            if (!AudioStorageService::beginUpload(static_cast<uint32_t>(sRequest.contentLength),
+                                                  sRequest.uploadFileName, expectedCrc)) {
+                sendText(400, "Bad Request", AudioStorageService::lastError());
+            }
             return;
         }
         if (!UpdateService::beginUpload(sRequest.contentLength, sRequest.uploadFileName)) {
@@ -503,6 +552,7 @@ namespace
         { "POST", "/api/service", handleService },
         { "POST", "/api/network", handleNetwork },
         { "POST", "/api/update/upload", handleUploadNoBody },
+        { "POST", "/api/audio/upload", handleAudioUploadNoBody },
         { "POST", "/api/update/verify", handleUpdateVerify },
         { "POST", "/api/update/apply",  handleUpdateApply },
         { "POST", "/api/update/cancel", handleUpdateCancel },
@@ -556,13 +606,18 @@ namespace
             copyHeaderValue(sRequest.contentType, sizeof(sRequest.contentType), sRequest.line + 14);
         } else if (strncasecmp(sRequest.line, "X-Filename: ", 12) == 0) {
             copyHeaderValue(sRequest.uploadFileName, sizeof(sRequest.uploadFileName), sRequest.line + 12);
+        } else if (strncasecmp(sRequest.line, "X-Audio-CRC32: ", 15) == 0) {
+            copyHeaderValue(sRequest.audioCrc32, sizeof(sRequest.audioCrc32), sRequest.line + 15);
         } else if (strncasecmp(sRequest.line, "Content-Length: ", 16) == 0) {
             const unsigned long length = strtoul(sRequest.line + 16, nullptr, 10);
             const bool uploadRequest = strcmp(sRequest.method, "POST") == 0 &&
                                        strcmp(sRequest.path, "/api/update/upload") == 0;
-            if (uploadRequest) {
+            const bool audioUploadRequest = strcmp(sRequest.method, "POST") == 0 &&
+                                            strcmp(sRequest.path, "/api/audio/upload") == 0;
+            if (uploadRequest || audioUploadRequest) {
                 sRequest.contentLength = static_cast<size_t>(length);
                 sRequest.isUploadStream = true;
+                sRequest.isAudioUpload = audioUploadRequest;
             } else if (length >= BODY_SIZE) {
                 sRequest.overflow = true;
             } else {
@@ -586,37 +641,74 @@ namespace
     {
         if (!sRequest.active) return;
         if (!sRequest.client.connected() && sRequest.client.available() == 0) {
+            if (sRequest.isAudioUpload) AudioStorageService::abortUpload();
+            else if (sRequest.isUploadStream) UpdateService::abortUpload();
             resetRequest();
             return;
         }
-        const uint32_t timeout = sRequest.isUploadStream ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+        const uint32_t timeout = sRequest.isAudioUpload ? AUDIO_UPLOAD_TIMEOUT_MS
+            : (sRequest.isUploadStream ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
         if (millis() - sRequest.lastByteAt > timeout) {
-            if (sRequest.isUploadStream) UpdateService::abortUpload();
+            if (sRequest.isAudioUpload) AudioStorageService::abortUpload();
+            else if (sRequest.isUploadStream) UpdateService::abortUpload();
             sendText(408, "Request Timeout", "Timeout");
             return;
+        }
+        if (sRequest.isAudioUpload && sRequest.headersDone &&
+            sRequest.bodyLength < sRequest.contentLength) {
+            AudioStorageService::Status status;
+            AudioStorageService::getStatus(status);
+            if (status.phase == AudioStorageService::Phase::Failed) {
+                sendText(409, "Conflict", AudioStorageService::lastError());
+                return;
+            }
+            if (!AudioStorageService::isReadyForUpload()) {
+                sRequest.lastByteAt = millis();
+                return;
+            }
         }
         uint8_t budget = sRequest.isUploadStream ? UPLOAD_CHUNK_BUDGET : POLL_BYTE_BUDGET;
         while (budget-- > 0 && sRequest.client.available() > 0) {
             if (sRequest.isUploadStream && sRequest.headersDone) {
-                // Stream binar catre UpdateService (SD), in tranșe, fara
-                // a stoca firmware-ul in RAM.
+                if (sRequest.isAudioUpload && !AudioStorageService::isReadyForUpload()) {
+                    AudioStorageService::Status status;
+                    AudioStorageService::getStatus(status);
+                    if (status.phase == AudioStorageService::Phase::Failed) {
+                        sendText(409, "Conflict", AudioStorageService::lastError());
+                        return;
+                    }
+                    sRequest.lastByteAt = millis();
+                    break;
+                }
+                // Stream binar catre serviciul selectat, fara a tine fisierul in RAM.
                 uint8_t chunk[512];
                 const size_t remaining = sRequest.contentLength - sRequest.bodyLength;
                 const size_t wanted = remaining < sizeof(chunk) ? remaining : sizeof(chunk);
                 const int got = sRequest.client.read(chunk, wanted);
                 if (got <= 0) break;
                 sRequest.lastByteAt = millis();
-                if (!UpdateService::writeChunk(chunk, static_cast<size_t>(got))) {
-                    UpdateService::abortUpload();
+                const bool chunkWritten = sRequest.isAudioUpload
+                    ? AudioStorageService::writeUploadChunk(chunk, static_cast<size_t>(got))
+                    : UpdateService::writeChunk(chunk, static_cast<size_t>(got));
+                if (!chunkWritten) {
+                    if (sRequest.isAudioUpload) AudioStorageService::abortUpload();
+                    else UpdateService::abortUpload();
                     sendText(500, "Internal Server Error", "Eroare scriere pe cardul SD");
                     return;
                 }
                 sRequest.bodyLength += static_cast<size_t>(got);
                 if (sRequest.bodyLength == sRequest.contentLength) {
-                    if (UpdateService::endUpload()) {
-                        sendText(200, "OK", "Upload complet; rulati Verificare");
+                    const bool uploadComplete = sRequest.isAudioUpload
+                        ? AudioStorageService::endUpload()
+                        : UpdateService::endUpload();
+                    if (uploadComplete) {
+                        sendText(200, "OK", sRequest.isAudioUpload
+                            ? "WAV verificat si copiat in LittleFS"
+                            : "Upload complet; rulati Verificare");
                     } else {
-                        sendText(500, "Internal Server Error", UpdateService::lastError());
+                        sendText(500, "Internal Server Error", sRequest.isAudioUpload
+                            ? AudioStorageService::lastError()
+                            : UpdateService::lastError());
                     }
                     return;
                 }

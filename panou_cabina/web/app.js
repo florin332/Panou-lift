@@ -22,6 +22,7 @@ let webAuthorization = '';
 let webAuthenticated = false;
 let networkFormDirty = false;
 let serviceModeActive = false;
+let audioUploadBusy = false;
 
 const otaPhaseNames = ['Pregatit', 'Upload in curs...', 'Incarcat pe SD',
   'Verificare in curs...', 'Verificat', 'Instalare ceruta...',
@@ -54,6 +55,64 @@ function updateOtaUi(s) {
   } else if (u.phase === 0) {
     $('ota-progress').style.width = '0';
   }
+}
+
+function updateAudioUi() {
+  $('audio-section').hidden = !webAuthenticated;
+  $('audio-file').disabled = !webAuthenticated || !serviceModeActive || audioUploadBusy;
+  $('audio-upload').disabled = !webAuthenticated || !serviceModeActive || audioUploadBusy ||
+    !$('audio-file').files.length;
+}
+
+function validateWav(buffer) {
+  const view = new DataView(buffer);
+  const ascii = (offset, value) => {
+    for (let index = 0; index < value.length; index++) {
+      if (view.getUint8(offset + index) !== value.charCodeAt(index)) return false;
+    }
+    return true;
+  };
+  if (view.byteLength < 12 || !ascii(0, 'RIFF') || !ascii(8, 'WAVE')) {
+    throw new Error('Antetul RIFF/WAVE nu este valid');
+  }
+  const riffEnd = 8 + view.getUint32(4, true);
+  if (riffEnd < 12 || riffEnd > view.byteLength) throw new Error('Dimensiunea RIFF nu este valida');
+
+  let validFormat = false;
+  let foundData = false;
+  let offset = 12;
+  while (offset <= riffEnd - 8) {
+    const chunkSize = view.getUint32(offset + 4, true);
+    const dataOffset = offset + 8;
+    if (chunkSize > riffEnd - dataOffset) throw new Error('Chunk WAV trunchiat');
+    if (ascii(offset, 'fmt ')) {
+      if (chunkSize < 16) throw new Error('Chunk fmt invalid');
+      validFormat = view.getUint16(dataOffset, true) === 1 &&
+        view.getUint16(dataOffset + 2, true) === 1 &&
+        view.getUint32(dataOffset + 4, true) === 16000 &&
+        view.getUint32(dataOffset + 8, true) === 32000 &&
+        view.getUint16(dataOffset + 12, true) === 2 &&
+        view.getUint16(dataOffset + 14, true) === 16;
+    } else if (ascii(offset, 'data')) {
+      if (foundData || chunkSize === 0 || (chunkSize & 1)) throw new Error('Chunk data invalid');
+      foundData = true;
+    }
+    const paddedSize = chunkSize + (chunkSize & 1);
+    if (paddedSize > riffEnd - dataOffset) throw new Error('Chunk WAV trunchiat');
+    offset = dataOffset + paddedSize;
+  }
+  if (!validFormat || !foundData) throw new Error('Formatul cerut este PCM mono 16 kHz/16-bit');
+}
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let index = 0; index < bytes.length; index++) {
+    crc ^= bytes[index];
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 async function refresh() {
@@ -92,6 +151,7 @@ async function refresh() {
     $('settings').elements.gain.value = s.config.gain;
     serviceModeActive = Boolean(s.config.serviceMode);
     updateOtaUi(s);
+    updateAudioUi();
 
     text('auth-note', !s.config.auth
       ? 'Comenzile sunt dezactivate: parola WEB_UI_PASSWORD nu este configurata.'
@@ -103,6 +163,7 @@ async function refresh() {
   } catch (e) {
     serviceModeActive = false;
     $('ota-section').hidden = true;
+    $('audio-section').hidden = true;
     text('network', 'Conexiune indisponibila');
   }
 }
@@ -156,6 +217,68 @@ document.querySelectorAll('[data-command]')
   .forEach(b => { b.onclick = () => command('/api/service', b.dataset.command); });
 
 $('ota-file').onchange = () => updateOtaUi({});
+$('audio-file').onchange = updateAudioUi;
+$('audio-upload').onclick = async () => {
+  const file = $('audio-file').files[0];
+  if (!file || !webAuthenticated || !serviceModeActive || audioUploadBusy) return;
+  const namePattern = /^(0[1-9]|[12][0-9]|3[01])_[a-z0-9_-]+\.wav$/;
+  if (file.name.length > 31 || !namePattern.test(file.name)) {
+    $('audio-status').textContent = 'Nume permis: NN_nume.wav, ID 01-31, litere mici';
+    return;
+  }
+  if (file.size < 44 || file.size > 1024 * 1024) {
+    $('audio-status').textContent = 'Dimensiunea trebuie sa fie intre 44 B si 1 MiB';
+    return;
+  }
+
+  audioUploadBusy = true;
+  updateAudioUi();
+  $('audio-status').textContent = 'Se verifica WAV-ul si se calculeaza CRC32...';
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    validateWav(bytes.buffer);
+    const expectedCrc = crc32(bytes).toString(16).padStart(8, '0');
+    if (!window.confirm('Se va incarca ' + file.name + ', apoi se va copia in memoria audio. Sunetul va fi inhibat temporar. Continuati?')) {
+      audioUploadBusy = false;
+      updateAudioUi();
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/audio/upload');
+    xhr.setRequestHeader('Authorization', webAuthorization);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-Filename', file.name);
+    xhr.setRequestHeader('X-Audio-CRC32', expectedCrc);
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable) {
+        $('audio-progress').style.width = Math.floor(event.loaded * 100 / event.total) + '%';
+      }
+    };
+    xhr.upload.onload = () => {
+      $('audio-status').textContent = 'Upload receptionat. Validare SD si transfer LittleFS in curs...';
+    };
+    xhr.onload = () => {
+      $('audio-status').textContent = xhr.status === 200
+        ? xhr.responseText
+        : 'Eroare ' + xhr.status + ': ' + xhr.responseText;
+      audioUploadBusy = false;
+      updateAudioUi();
+    };
+    xhr.onerror = () => {
+      $('audio-status').textContent = 'Eroare de conexiune la upload';
+      audioUploadBusy = false;
+      updateAudioUi();
+    };
+    $('audio-progress').style.width = '0';
+    $('audio-status').textContent = 'Upload in curs...';
+    xhr.send(file);
+  } catch (error) {
+    $('audio-status').textContent = error.message || 'WAV invalid';
+    audioUploadBusy = false;
+    updateAudioUi();
+  }
+};
 $('ota-upload').onclick = () => {
   const file = $('ota-file').files[0];
   if (!file || !webAuthenticated || !serviceModeActive) return;

@@ -12,7 +12,7 @@ Specificația țintă (sursa de adevăr) este `service-box2/src/service_commands
 | 1 — Flash firmware | `mb_02` | Reset în bootloader USB pentru programare |
 | 2 — Setări persistente | `mb_11` – `mb_12`, `mb_30` | Număr ascensor, gain audio, default-uri |
 | 6 — COMM și contoare RX | `mb_61` – `mb_68` | Pagină COMM și control contoare de comunicație |
-| 8 — Audio SD | `mb_83` | Listare și redare fișiere audio de pe card |
+| 8 — Audio SD / LittleFS | `mb_83` – `mb_84` | Listare și redare fișiere audio de pe SD sau LittleFS |
 
 Parserul recunoaște **exclusiv** forma `mb_NN`; nu există aliasuri.
 
@@ -70,14 +70,19 @@ Comenzile `mb_83` sunt disponibile oricând, inclusiv în funcționare normală 
 | `mb_83` | Scanează cardul SD și listează fișierele audio cu nume valid. Răspunde cu `OK SD COUNT n`, apoi câte un `OK SD FILE nn filename size` pentru fiecare fișier (`nn` = ID `01`–`31`, `size` în octeți). |
 | `mb_83 nn` | Redă fișierul WAV cu ID-ul `nn` (`01`–`31`) prin streaming de pe SD către I2S. Format acceptat: PCM mono 16 kHz/16-bit. Răspunde `ACK_83 nn` când pornește redarea. |
 
+## Grup 8 — Audio LittleFS
+
+Comanda `mb_84 nn` necesită Service Mode activ și redă slotul WAV `nn` (`01`–`31`) din LittleFS prin I2S. Citește numai chunk-ul audio validat și folosește ring-buffer-ul audio; nu citește de pe SD. Răspunde `ACK_84 nn` la pornire.
+
 ## Erori comune
 
 | Răspuns | Semnificație |
 | --- | --- |
 | `ERR 01 UNKNOWN_CMD` | Comandă necunoscută, neimplementată pe acest tip de panou sau scrisă cu altă capitalizare. |
-| `ERR 02 BUSY` | Coada de comenzi este ocupată. |
+| `ERR 02 BUSY` | Coada de comenzi este ocupată sau redarea audio este deja activă. |
 | `ERR 03 NOT_IN_SERVICE` | Comanda necesită Service Mode activ. |
 | `ERR 05 SD_*` | Card indisponibil, fișier lipsă/duplicat sau WAV incompatibil; detaliul urmează după `SD_`. |
+| `ERR 05 FS_*` | LittleFS indisponibil, slot lipsă sau WAV invalid în copia flash. |
 | `ERR 08 INVALID_PARAM` | Parametru în afara intervalului valid (număr ascensor sau gain). |
 
 ## TODO implementare

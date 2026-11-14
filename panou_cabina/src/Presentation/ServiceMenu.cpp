@@ -10,6 +10,7 @@
 #include "SharedPanel.h"
 #include "PanelRenderer.h"
 #include "ElevatorService.h"
+#include "AudioStorageService.h"
 #include "SDCard.h"
 #include <Arduino.h>
 #include <Fonts/FreeSans12pt7b.h>
@@ -321,6 +322,30 @@ static void handleCommand(const ServiceProtocol::Command &cmd) {
                     ServiceProtocol::sendResponse("ERR 05 SD_BAD_WAV");
                     break;
                 case SDCard::PlayResult::Busy:
+                    ServiceProtocol::sendResponse("ERR 02 BUSY");
+                    break;
+            }
+            break;
+        }
+
+        case ServiceProtocol::Command::Type::PlayLittleFsAudioFile: {
+            if (!checkService()) break;
+            char response[32];
+            switch (AudioStorageService::playFromLittleFs(cmd.param)) {
+                case AudioStorageService::PlayResult::Started:
+                    snprintf(response, sizeof(response), "ACK_84 %02u", static_cast<unsigned>(cmd.param));
+                    ServiceProtocol::sendResponse(response);
+                    break;
+                case AudioStorageService::PlayResult::NotReady:
+                    ServiceProtocol::sendResponse("ERR 05 FS_NOT_READY");
+                    break;
+                case AudioStorageService::PlayResult::NotFound:
+                    ServiceProtocol::sendResponse("ERR 05 FS_FILE_NOT_FOUND");
+                    break;
+                case AudioStorageService::PlayResult::InvalidWav:
+                    ServiceProtocol::sendResponse("ERR 05 FS_BAD_WAV");
+                    break;
+                case AudioStorageService::PlayResult::Busy:
                     ServiceProtocol::sendResponse("ERR 02 BUSY");
                     break;
             }

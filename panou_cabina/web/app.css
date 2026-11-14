@@ -311,13 +311,13 @@ button:disabled {
   overflow: hidden;
   margin: 10px 0 4px;
 }
-#ota-progress {
+#ota-progress, #audio-progress {
   height: 100%;
   width: 0;
   background: var(--green);
   transition: width .15s linear;
 }
-#ota-status { min-height: 18px; font-weight: 600; font-size: 13px; }
+#ota-status, #audio-status { min-height: 18px; font-weight: 600; font-size: 13px; }
 #web-login-button:hover:not(:disabled), #save-network:hover:not(:disabled) {
   opacity: 0.9;
 }

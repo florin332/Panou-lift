@@ -42,6 +42,7 @@ namespace
     size_t outputBufferOffset = 0;
     float currentGain = 1.0f;
     bool initialized = false;
+    std::atomic<bool> outputInhibited{false};
     bool playbackActive = false;
     bool sdStreamPlaying = false;
 
@@ -220,7 +221,7 @@ namespace
     }
 
     void playClip(const WavClip &clip) {
-        if (!initialized || !clip.valid) return;
+        if (!initialized || !clip.valid || outputInhibited.load(std::memory_order_acquire)) return;
         sdStreamActive.store(false, std::memory_order_release);
         sdStreamPlaying = false;
         activeClip = &clip;
@@ -253,7 +254,7 @@ namespace Sound
     }
 
     bool beginSdStream() {
-        if (!initialized) return false;
+        if (!initialized || outputInhibited.load(std::memory_order_acquire)) return false;
         sdStreamReadIndex.store(0, std::memory_order_relaxed);
         sdStreamWriteIndex.store(0, std::memory_order_relaxed);
         sdStreamFinished.store(false, std::memory_order_relaxed);
@@ -314,6 +315,10 @@ namespace Sound
         sdStreamActive.store(false, std::memory_order_release);
         sdStreamPlaying = false;
         fillDmaQueue();
+    }
+
+    void setInhibited(bool inhibited) {
+        outputInhibited.store(inhibited, std::memory_order_release);
     }
 
     bool isPlaying() {

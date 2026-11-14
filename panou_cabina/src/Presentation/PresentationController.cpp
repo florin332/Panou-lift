@@ -7,6 +7,7 @@
 #include "Graphics.h"
 #include "ServiceMenu.h"
 #include "ServiceProtocol.h"
+#include "AudioStorageService.h"
 #include "Presentation.h"
 #include "Pins.h"
 #include "SDCard.h"
@@ -123,6 +124,24 @@ namespace PresentationController
         // display-ul impart SPI0: inghetam randarea ca sa nu corupem
         // tranzactiile SD de pe Core 0. Comenzile queued se consuma dupa.
         if (SDCard::isExclusiveRequested()) return;
+        static bool audioUpdateVisible = false;
+        if (AudioStorageService::displayRequested()) {
+            if (!audioUpdateVisible) {
+                Graphics::clearTargetScreen(GraphicsTarget::Panel);
+                Graphics::printMenuHeader(GraphicsTarget::Panel, "ACTUALIZARE AUDIO");
+                Graphics::printMenuLineExt(GraphicsTarget::Panel, 1, "Stare", "Asteptati", 0xFFE0);
+                Graphics::printMenuLineExt(GraphicsTarget::Panel, 2, "Transfer", "SD > Flash", 0x07E0);
+                Graphics::printMenuLineExt(GraphicsTarget::Panel, 3, "Alimentare", "Nu opriti", 0xF800);
+                AudioStorageService::acknowledgeDisplay();
+                audioUpdateVisible = true;
+            }
+            return;
+        }
+        if (audioUpdateVisible) {
+            audioUpdateVisible = false;
+            PanelRenderer::invalidate(GraphicsTarget::Panel);
+        }
+
         static bool overloadImageWasActive = false;
         if (digitalRead(Pins::Inputs::OVERLOAD) == LOW) {
             DisplayRenderer::showOverloadImage();

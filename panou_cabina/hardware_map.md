@@ -21,4 +21,4 @@ GP21	LCD DC	OUT	ILI9341 data/command
 GP22	LCD CS	OUT	ILI9341 chip select
 GP26	LCD BACKLIGHT	OUT	Control backlight
 
-Ethernetul folosește W5500 pe SPI1, cu DHCP și MAC `3C:AB:72:52:68:12`. Panoul ascultă TCP pe porturile `2000` (date encoder), `2004` (transmisie către echipamentul GSM/SSC30KQ) și `2005` (service). Pinii UART anteriori CH9121 sunt eliberați. Reset și INT W5500 nu sunt conectate în maparea curentă.
+Ethernetul folosește W5500 pe SPI1, cu DHCP și MAC `3C:AB:72:52:68:12`. Panoul ascultă TCP pe porturile `2000` (date encoder), `2004` (transmisie către echipamentul GSM/SSC30KQ), `2005` (service) și `2006` (TX_DATA către bridge CH9121; ulterior către W5500-ul encoderului). TX_DATA este format din stările active-low ale intrărilor GP2 (bit 0) și GP3 (bit 1), trimise ca `<0>`–`<3>`. Pinii UART anteriori CH9121 sunt eliberați. Reset și INT W5500 nu sunt conectate în maparea curentă.

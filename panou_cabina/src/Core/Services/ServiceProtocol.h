@@ -18,6 +18,7 @@ struct Command {
         QueryCommunicationCounters, // mb_68
         QuerySdAudioFiles, // mb_83
         PlaySdAudioFile, // mb_83 nn
+        PlayLittleFsAudioFile, // mb_84 nn
         ResetDisplay,     // mb_31 1
         StartDisplayTest, // mb_32 1
         StopDisplayTest,  // mb_33

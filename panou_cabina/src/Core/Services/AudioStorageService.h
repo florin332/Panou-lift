@@ -1,0 +1,59 @@
+#ifndef AUDIO_STORAGE_SERVICE_H
+#define AUDIO_STORAGE_SERVICE_H
+
+#include <cstddef>
+#include <cstdint>
+
+namespace AudioStorageService
+{
+    enum class Phase : uint8_t {
+        Idle,
+        Waiting,
+        Receiving,
+        Validating,
+        Copying,
+        Complete,
+        Failed
+    };
+
+    struct Status {
+        Phase phase = Phase::Idle;
+        uint32_t bytes = 0;
+        uint32_t total = 0;
+        char fileName[32] = {};
+        char error[64] = {};
+    };
+
+    struct SlotInfo {
+        bool isValid = false;
+        uint32_t dataOffset = 0;
+        uint32_t dataSize = 0;
+        uint32_t crc32 = 0;
+    };
+
+    enum class PlayResult : uint8_t {
+        Started,
+        NotReady,
+        NotFound,
+        InvalidWav,
+        Busy
+    };
+
+    void init();
+    void update();
+    bool beginUpload(uint32_t totalBytes, const char *fileName, uint32_t expectedCrc32);
+    bool isReadyForUpload();
+    bool writeUploadChunk(const uint8_t *data, size_t length);
+    bool endUpload();
+    void abortUpload();
+    void getStatus(Status &out);
+    const char *lastError();
+    bool slotInfo(uint8_t id, SlotInfo &out);
+    PlayResult playFromLittleFs(uint8_t id);
+    void updateCore1();
+
+    bool displayRequested();
+    void acknowledgeDisplay();
+}
+
+#endif

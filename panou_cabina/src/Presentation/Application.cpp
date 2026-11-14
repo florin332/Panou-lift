@@ -9,6 +9,7 @@
 #include "ConfigurationService.h"
 #include "DiagnosticService.h"
 #include "ElevatorService.h"
+#include "AudioStorageService.h"
 #include "PresentationController.h"
 #include "SDCard.h"
 #include "Sound.h"
@@ -78,6 +79,7 @@ namespace Application
         ElevatorService::init();
         DiagnosticService::init();
         UpdateService::init();
+        AudioStorageService::init();
         PresentationController::initCore0();
 
         SharedPanel initPanel = {};
@@ -111,6 +113,7 @@ namespace Application
         }
 
         PresentationController::pollCore0();
+        AudioStorageService::update();
         UpdateService::update();
     }
 
@@ -119,6 +122,7 @@ namespace Application
         // orice alta activitate; returneaza true o data, la reluare.
         if (UpdateService::pollQuiesce()) return;
         SDCard::update();
+        if (!SDCard::isExclusiveRequested()) AudioStorageService::updateCore1();
         PresentationController::updateCore1();
     }
 }

@@ -27,6 +27,9 @@ namespace Sound
     // Stop currently playing sound
     void stop();
 
+    // Prevent new clips from starting during audio-storage maintenance.
+    void setInhibited(bool inhibited);
+
     // Returns true while a sound is being played
     bool isPlaying();
 

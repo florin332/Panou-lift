@@ -75,6 +75,7 @@ namespace Config
         constexpr uint16_t ENCODER_PORT = 2000;
         constexpr uint16_t DEVICE_PORT = 2004;
         constexpr uint16_t SERVICE_PORT = 2005;
+        constexpr uint16_t TX_DATA_PORT = 2006;
         constexpr uint32_t DHCP_TIMEOUT_MS = 1500;
         constexpr uint32_t DHCP_RESPONSE_TIMEOUT_MS = 250;
     }

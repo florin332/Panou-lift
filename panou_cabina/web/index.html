@@ -111,6 +111,17 @@
       <p id="ota-status"></p>
     </div>
 
+    <div class="ota" id="audio-section" hidden>
+      <h3>Sunete WAV</h3>
+      <p class="ota-hint">WAV PCM mono, 16 kHz, 16-bit. Panoul verifica CRC32 si formatul inainte de copierea in memoria audio.</p>
+      <input type="file" id="audio-file" accept=".wav">
+      <div class="progress"><div id="audio-progress"></div></div>
+      <div class="actions">
+        <button type="button" id="audio-upload" disabled>Incarca WAV</button>
+      </div>
+      <p id="audio-status"></p>
+    </div>
+
     <p id="result" role="status"></p>
   </section>
 </main>
