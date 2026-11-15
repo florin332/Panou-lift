@@ -352,6 +352,34 @@ static void handleCommand(const ServiceProtocol::Command &cmd) {
             break;
         }
 
+        case ServiceProtocol::Command::Type::AssignAudioEventSlot: {
+            if (!checkService()) break;
+            if (cmd.param < 1 || cmd.param > 31 || cmd.param2 < 1 || cmd.param2 > 3) {
+                ServiceProtocol::sendResponse("ERR 08 INVALID_PARAM");
+                break;
+            }
+            AudioStorageService::SlotInfo slotInfo;
+            if (!AudioStorageService::slotInfo(cmd.param, slotInfo)) {
+                ServiceProtocol::sendResponse("ERR 05 FS_FILE_NOT_FOUND");
+                break;
+            }
+
+            Settings::AudioEvent event = Settings::AudioEvent::None;
+            if (cmd.param2 == 1) event = Settings::AudioEvent::Stop;
+            else if (cmd.param2 == 2) event = Settings::AudioEvent::Alarm;
+            else if (cmd.param2 == 3) event = Settings::AudioEvent::Overload;
+            if (!AudioStorageService::assignEventSlot(event, cmd.param)) {
+                ServiceProtocol::sendResponse("ERR 09 EEPROM_WRITE_FAILED");
+                break;
+            }
+
+            char response[32];
+            snprintf(response, sizeof(response), "ACK_99 %02u %u",
+                     static_cast<unsigned>(cmd.param), static_cast<unsigned>(cmd.param2));
+            ServiceProtocol::sendResponse(response);
+            break;
+        }
+
         case ServiceProtocol::Command::Type::McuUptime:
             if (!checkService()) break;
             sendMcuUptime();

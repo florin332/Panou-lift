@@ -1,6 +1,8 @@
 #ifndef AUDIO_STORAGE_SERVICE_H
 #define AUDIO_STORAGE_SERVICE_H
 
+#include "Settings.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -50,6 +52,9 @@ namespace AudioStorageService
     const char *lastError();
     bool slotInfo(uint8_t id, SlotInfo &out);
     PlayResult playFromLittleFs(uint8_t id);
+    bool assignEventSlot(Settings::AudioEvent event, uint8_t slot);
+    void requestPlayEvent(Settings::AudioEvent event);
+    void requestPlayFromLittleFs(uint8_t id);
     void updateCore1();
 
     bool displayRequested();

@@ -1,4 +1,5 @@
 #include "AlarmService.h"
+#include "AudioStorageService.h"
 #include "Pins.h"
 #include "Sound.h"
 #include <Arduino.h>
@@ -9,12 +10,14 @@ namespace AlarmService
     {
         unsigned long lastOverloadSoundMillis = 0;
         bool overloadWasActive = false;
+        bool alarmWasActive = false;
     }
 
     void init() {
         Sound::init();
         lastOverloadSoundMillis = 0;
         overloadWasActive = false;
+        alarmWasActive = false;
     }
 
     void initializeBootState(SharedPanel &state) {
@@ -24,18 +27,24 @@ namespace AlarmService
 
     void update(const SharedPanel &state, Direction previousDirection) {
         if (previousDirection != Direction::Idle && state.lift1.sj == Direction::Idle) {
-            Sound::liftStopped();
+            AudioStorageService::requestPlayEvent(Settings::AudioEvent::Stop);
         }
+
+        const bool alarmActive = digitalRead(Pins::Inputs::ALARM) == LOW;
+        if (alarmActive && !alarmWasActive) {
+            AudioStorageService::requestPlayEvent(Settings::AudioEvent::Alarm);
+        }
+        alarmWasActive = alarmActive;
 
         const bool overloadActive = digitalRead(Pins::Inputs::OVERLOAD) == LOW;
         if (!overloadActive) {
             overloadWasActive = false;
         } else if (!overloadWasActive) {
-            Sound::overload();
+            AudioStorageService::requestPlayEvent(Settings::AudioEvent::Overload);
             lastOverloadSoundMillis = millis();
             overloadWasActive = true;
         } else if (millis() - lastOverloadSoundMillis >= 5000 && !Sound::isPlaying()) {
-            Sound::overload();
+            AudioStorageService::requestPlayEvent(Settings::AudioEvent::Overload);
             lastOverloadSoundMillis = millis();
         }
     }

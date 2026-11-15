@@ -47,6 +47,7 @@ namespace AudioStorageService
         uint32_t sExpectedCrc = 0;
         uint32_t sUploadCrc = 0xFFFFFFFFUL;
         uint32_t sStartedAt = 0;
+        std::atomic<uint8_t> sPendingPlaybackId{0};
         bool sSdExclusive = false;
         bool sLittleFsReady = false;
         std::atomic<bool> sUploadActive{false};
@@ -58,6 +59,9 @@ namespace AudioStorageService
         SlotInfo sSlotInfo[32] = {};
         std::atomic<bool> sDisplayRequested{false};
         std::atomic<bool> sDisplayAck{false};
+        std::atomic<uint8_t> sStopEventSlot{1};
+        std::atomic<uint8_t> sAlarmEventSlot{2};
+        std::atomic<uint8_t> sOverloadEventSlot{3};
 
         uint16_t readLe16(const uint8_t *data)
         {
@@ -365,6 +369,9 @@ namespace AudioStorageService
 
     void init()
     {
+        sStopEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Stop), std::memory_order_relaxed);
+        sAlarmEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Alarm), std::memory_order_relaxed);
+        sOverloadEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Overload), std::memory_order_relaxed);
         LittleFS.setConfig(littlefs_impl::LittleFSConfig(true));
         sLittleFsReady = LittleFS.begin();
         if (!sLittleFsReady) return;
@@ -575,8 +582,62 @@ namespace AudioStorageService
         return PlayResult::Started;
     }
 
+    void requestPlayFromLittleFs(uint8_t id)
+    {
+        if (id == 0 || id > 31) return;
+        sPendingPlaybackId.store(id, std::memory_order_release);
+    }
+
+    bool assignEventSlot(Settings::AudioEvent event, uint8_t slot)
+    {
+        if (slot < 1 || slot > 31 || !Settings::setAudioEventSlot(event, slot)) return false;
+        switch (event) {
+            case Settings::AudioEvent::Stop:
+                sStopEventSlot.store(slot, std::memory_order_release);
+                return true;
+            case Settings::AudioEvent::Alarm:
+                sAlarmEventSlot.store(slot, std::memory_order_release);
+                return true;
+            case Settings::AudioEvent::Overload:
+                sOverloadEventSlot.store(slot, std::memory_order_release);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void requestPlayEvent(Settings::AudioEvent event)
+    {
+        uint8_t slot = 0;
+        switch (event) {
+            case Settings::AudioEvent::Stop:
+                slot = sStopEventSlot.load(std::memory_order_acquire);
+                break;
+            case Settings::AudioEvent::Alarm:
+                slot = sAlarmEventSlot.load(std::memory_order_acquire);
+                break;
+            case Settings::AudioEvent::Overload:
+                slot = sOverloadEventSlot.load(std::memory_order_acquire);
+                break;
+            default:
+                return;
+        }
+        requestPlayFromLittleFs(slot);
+    }
+
     void updateCore1()
     {
+        if (!sPlaybackActive) {
+            const uint8_t requestedId = sPendingPlaybackId.load(std::memory_order_acquire);
+            if (requestedId != 0) {
+                const PlayResult result = playFromLittleFs(requestedId);
+                if (result != PlayResult::Busy) {
+                    uint8_t expectedId = requestedId;
+                    sPendingPlaybackId.compare_exchange_strong(
+                        expectedId, 0, std::memory_order_acq_rel);
+                }
+            }
+        }
         if (!sPlaybackActive) return;
         if (!Sound::isSdStreamActive()) {
             sPlaybackFile.close();

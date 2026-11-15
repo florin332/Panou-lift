@@ -8,8 +8,10 @@
 </head>
 <body>
 <header>
-  <div><small>PANOUL CABINEI</small><h1>Stare lift</h1></div>
+  <div><small>PANOUL CABINEI</small><h1 id="page-title">Stare lift</h1></div>
   <div class="header-controls">
+    <button type="button" class="header-nav" id="settings-nav">Setari</button>
+    <button type="button" class="header-nav" id="home-nav" hidden>Inapoi la pagina principala</button>
     <label class="theme-toggle" for="theme-toggle">
       <input id="theme-toggle" type="checkbox" role="switch" aria-label="Tema intunecata">
       Tema intunecata
@@ -25,6 +27,7 @@
     <div><small>OCUPARE</small><strong id="occupancy">--</strong></div>
     <div><small>STARE</small><strong id="service">--</strong></div>
   </section>
+  <div id="home-page">
   <section class="diagnostics">
     <h2>Diagnostic</h2>
     <dl>
@@ -85,11 +88,6 @@
       <div class="form-actions">
         <button type="button" id="save-lift" data-service-required disabled>Salveaza numarul</button>
       </div>
-      
-      <label>Gain audio<input name="gain" type="number" min="0" max="4" step="0.01" required></label>
-      <div class="form-actions">
-        <button type="button" id="save-gain" data-service-required disabled>Salveaza gain</button>
-      </div>
     </form>
 
     <div class="ota" id="ota-section" hidden>
@@ -117,6 +115,32 @@
     </div>
 
     <p id="result" role="status"></p>
+  </section>
+  </div>
+  <section id="sound-settings-page" hidden>
+    <h2>Setari sunet</h2>
+    <div class="sound-settings">
+      <form id="audio-gain-settings" class="sound-setting volume-setting">
+        <div>
+          <label class="setting-label" for="audio-gain">Volum audio panou</label>
+          <p>Nivel audio, de la 0 la 4.</p>
+        </div>
+        <div class="gain-control">
+          <div class="gain-readout"><output id="gain-value" for="audio-gain">--</output><span>/ 4</span></div>
+          <input id="audio-gain" name="gain" type="range" min="0" max="4" step="0.01" required>
+          <div class="form-actions">
+            <button type="button" id="save-gain" data-service-required disabled>Salveaza volumul</button>
+          </div>
+        </div>
+      </form>
+      <section class="intercom-section">
+        <h3>Intercom</h3>
+        <div class="intercom-actions">
+          <button type="button">Volum difuzor</button>
+          <button type="button">Gain microfon</button>
+        </div>
+      </section>
+    </div>
   </section>
 </main>
 <script src="/app.js"></script>

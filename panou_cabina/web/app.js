@@ -8,6 +8,11 @@ const resetReasonText = reason => ({
 }[reason] || 'Cauza necunoscuta (' + reason + ')');
 
 const themeToggle = $('theme-toggle');
+const homePage = $('home-page');
+const soundSettingsPage = $('sound-settings-page');
+const settingsNav = $('settings-nav');
+const homeNav = $('home-nav');
+const pageTitle = $('page-title');
 const savedTheme = localStorage.getItem('webTheme');
 const initialTheme = savedTheme === 'light' ? 'light' : 'dark';
 document.documentElement.dataset.theme = initialTheme;
@@ -18,9 +23,21 @@ themeToggle.addEventListener('change', () => {
   localStorage.setItem('webTheme', theme);
 });
 
+function showPage(showSoundSettings) {
+  homePage.hidden = showSoundSettings;
+  soundSettingsPage.hidden = !showSoundSettings;
+  settingsNav.hidden = showSoundSettings;
+  homeNav.hidden = !showSoundSettings;
+  pageTitle.textContent = showSoundSettings ? 'Setari sunet' : 'Stare lift';
+}
+
+settingsNav.addEventListener('click', () => showPage(true));
+homeNav.addEventListener('click', () => showPage(false));
+
 let webAuthorization = '';
 let webAuthenticated = false;
 let networkFormDirty = false;
+let audioGainDirty = false;
 let serviceModeActive = false;
 let audioUploadBusy = false;
 const commandToggles = {
@@ -162,7 +179,10 @@ async function refresh() {
       n.dns.value = s.network.dns;
     }
     $('settings').elements.lift.value = s.config.lift;
-    $('settings').elements.gain.value = s.config.gain;
+    if (!audioGainDirty) {
+      $('audio-gain').value = s.config.gain;
+      $('gain-value').textContent = Number(s.config.gain).toFixed(2);
+    }
     serviceModeActive = Boolean(s.config.serviceMode);
     const serviceToggle = $('service-toggle');
     serviceToggle.textContent = serviceModeActive ? 'Iesire service' : 'Intrare service';
@@ -234,6 +254,10 @@ async function command(path, value, onSuccess) {
 $('web-login-button').onclick = authenticate;
 $('network-settings').addEventListener('input', () => { networkFormDirty = true; });
 $('network-settings').addEventListener('change', () => { networkFormDirty = true; });
+$('audio-gain').addEventListener('input', event => {
+  audioGainDirty = true;
+  $('gain-value').textContent = Number(event.currentTarget.value).toFixed(2);
+});
 $('web-logout-button').onclick = () => {
   webAuthorization = '';
   webAuthenticated = false;
@@ -345,7 +369,9 @@ $('ota-apply').onclick = () => {
   command('/api/update/apply', 'APPLY');
 };
 $('save-lift').onclick = () => command('/api/service', 'mb_11 ' + $('settings').elements.lift.value);
-$('save-gain').onclick = () => command('/api/service', 'mb_12 ' + $('settings').elements.gain.value);
+$('save-gain').onclick = () => command('/api/service', 'mb_12 ' + $('audio-gain').value, () => {
+  audioGainDirty = false;
+});
 $('save-network').onclick = () => {
   const f = $('network-settings').elements;
   const body = f.dhcp.checked

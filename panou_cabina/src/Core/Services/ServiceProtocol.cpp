@@ -216,6 +216,23 @@ static void parseLine(const char* line) {
         }
         cmd.type = Command::Type::PlayLittleFsAudioFile;
         cmd.param = id;
+    } else if (strncmp(line, "mb_99", 5) == 0 && line[5] == ' ') {
+        if (!checkServiceMode()) return;
+        const char* arg = numericArg(line + 5);
+        if (strlen(arg) != 4 || arg[0] < '0' || arg[0] > '9' ||
+            arg[1] < '0' || arg[1] > '9' || arg[2] != ' ' ||
+            arg[3] < '1' || arg[3] > '3') {
+            sendResponse("ERR 08 INVALID_PARAM");
+            return;
+        }
+        const uint8_t slot = static_cast<uint8_t>((arg[0] - '0') * 10 + (arg[1] - '0'));
+        if (slot == 0 || slot > 31) {
+            sendResponse("ERR 08 INVALID_PARAM");
+            return;
+        }
+        cmd.type = Command::Type::AssignAudioEventSlot;
+        cmd.param = slot;
+        cmd.param2 = static_cast<uint8_t>(arg[3] - '0');
     } else if (strcmp(line, "mb_45") == 0) {
         cmd.type = Command::Type::McuUptime;
     } else if (strcmp(line, "mb_47") == 0) {

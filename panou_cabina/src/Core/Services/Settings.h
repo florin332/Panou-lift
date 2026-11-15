@@ -14,6 +14,20 @@
 
 namespace Settings
 {
+    enum class AudioEvent : uint8_t
+    {
+        None,
+        Stop,
+        Up,
+        Down,
+        Occupied,
+        Released,
+        Position,
+        Alarm,
+        Destination,
+        Overload
+    };
+
     struct NetworkSettings
     {
         uint8_t dhcp;
@@ -34,6 +48,9 @@ namespace Settings
     // Gain audio (0.0 .. Config::Audio::MAX_GAIN)
     float audioGain();
     bool setAudioGain(float gain);         // clamp + persistă în flash
+
+    uint8_t audioEventSlot(AudioEvent event);
+    bool setAudioEventSlot(AudioEvent event, uint8_t slot);
 
     // Scrie explicit în flash starea curentă (setterii o fac deja)
     bool save();
