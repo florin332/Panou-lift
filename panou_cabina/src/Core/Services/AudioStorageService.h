@@ -51,6 +51,9 @@ namespace AudioStorageService
     void getStatus(Status &out);
     const char *lastError();
     bool slotInfo(uint8_t id, SlotInfo &out);
+    // Listeaza radacina cardului SD ca JSON (Core 0). Returneaza nullptr la
+    // succes sau mesajul de eroare.
+    const char *listSdFilesJson(char *out, size_t capacity, size_t &length);
     PlayResult playFromLittleFs(uint8_t id);
     void requestPlayEvent(Settings::AudioEvent event);
     void requestPlayFromLittleFs(uint8_t id);

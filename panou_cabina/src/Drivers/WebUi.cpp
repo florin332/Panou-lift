@@ -392,6 +392,25 @@ namespace
         sendText(400, "Bad Request", "Corp asteptat: HOLD sau RELEASE");
     }
 
+    void handleAudioSdList()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        if (strcmp(sRequest.body, "LIST") != 0) {
+            sendText(400, "Bad Request", "Corp de cerere neasteptat");
+            return;
+        }
+        // Static: stiva Core 0 este mica.
+        static char json[3072];
+        size_t length = 0;
+        const char *error = AudioStorageService::listSdFilesJson(json, sizeof(json), length);
+        if (error != nullptr) {
+            sendText(409, "Conflict", error);
+            return;
+        }
+        sendResponse(200, "OK", "application/json; charset=utf-8", json, length, true);
+    }
+
     void handleService()
     {
         if (!requireAuth()) return;
@@ -573,6 +592,7 @@ namespace
         { "POST", "/api/update/upload", handleUploadNoBody },
         { "POST", "/api/audio/upload", handleAudioUploadNoBody },
         { "POST", "/api/audio/display", handleAudioDisplayHold },
+        { "POST", "/api/audio/sdlist", handleAudioSdList },
         { "POST", "/api/update/verify", handleUpdateVerify },
         { "POST", "/api/update/apply",  handleUpdateApply },
         { "POST", "/api/update/cancel", handleUpdateCancel },

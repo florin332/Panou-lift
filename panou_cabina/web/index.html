@@ -150,6 +150,17 @@
   <section id="sound-mgmt-page" hidden>
     <h2>Gestionare sunete</h2>
     <p class="ota-hint">Display-ul panoului este inghetat (UPDATE SOUNDS) pe durata acestei pagini.</p>
+    <section class="ota">
+      <h3>Fisiere pe cardul SD</h3>
+      <div class="actions">
+        <button type="button" id="sd-list-refresh">Reincarca lista</button>
+      </div>
+      <p id="sd-list-status"></p>
+      <table class="sd-files">
+        <thead><tr><th>ID</th><th>Nume</th><th>Dimensiune</th></tr></thead>
+        <tbody id="sd-list-body"></tbody>
+      </table>
+    </section>
     <div class="actions">
       <button type="button" id="sound-mgmt-back">Inapoi la pagina principala</button>
     </div>

@@ -127,10 +127,57 @@ $('sound-mgmt-nav').onclick = async () => {
       return;
     }
     showPage('sounds');
+    loadSdList();
   } catch (e) {
     text('result', 'Eroare de conexiune');
   }
 };
+
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(2) + ' MiB';
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KiB';
+  return bytes + ' B';
+}
+
+async function loadSdList() {
+  const status = $('sd-list-status');
+  const body = $('sd-list-body');
+  $('sd-list-refresh').disabled = true;
+  status.textContent = 'Se citeste cardul SD...';
+  try {
+    const r = await fetch('/api/audio/sdlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'Authorization': webAuthorization },
+      body: 'LIST'
+    });
+    if (!r.ok) {
+      status.textContent = 'Eroare ' + r.status + ': ' + (await r.text());
+      return;
+    }
+    const data = await r.json();
+    const files = data.files.slice().sort((a, b) =>
+      (a.dir - b.dir) || ((a.id || 99) - (b.id || 99)) || a.name.localeCompare(b.name));
+    body.replaceChildren(...files.map(f => {
+      const row = document.createElement('tr');
+      [f.dir ? '' : (f.id ? String(f.id).padStart(2, '0') : '-'),
+       f.dir ? f.name + '/' : f.name,
+       f.dir ? 'director' : formatSize(f.size)].forEach(value => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      return row;
+    }));
+    status.textContent = files.length + ' intrari' +
+      (data.truncated ? ' (lista trunchiata)' : '');
+  } catch (e) {
+    status.textContent = 'Eroare de conexiune';
+  } finally {
+    $('sd-list-refresh').disabled = false;
+  }
+}
+
+$('sd-list-refresh').onclick = loadSdList;
 
 $('sound-mgmt-back').onclick = async () => {
   try {

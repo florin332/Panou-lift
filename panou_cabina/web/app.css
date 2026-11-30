@@ -416,7 +416,11 @@ button:disabled {
   background: var(--green);
   transition: width .15s linear;
 }
-#ota-status, #audio-status { min-height: 18px; font-weight: 600; font-size: 13px; }
+#ota-status, #audio-status, #sd-list-status { min-height: 18px; font-weight: 600; font-size: 13px; }
+.sd-files { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sd-files th, .sd-files td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.sd-files th { color: var(--muted); font-weight: 600; }
+.sd-files td:last-child, .sd-files th:last-child { text-align: right; }
 #web-login-button:hover:not(:disabled), #save-network:hover:not(:disabled) {
   opacity: 0.9;
 }

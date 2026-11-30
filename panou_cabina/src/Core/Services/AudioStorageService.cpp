@@ -548,6 +548,74 @@ namespace AudioStorageService
         return true;
     }
 
+    const char *listSdFilesJson(char *out, size_t capacity, size_t &length)
+    {
+        length = 0;
+        if (sState != State::Idle && sState != State::Complete && sState != State::Failed) {
+            return "Alta operatiune audio este in curs";
+        }
+        if (!SDCard::isReady()) return "Card SD indisponibil";
+        // Fanionul exclusiv e folosit doar de pe Core 0, deci e o verificare sigura de ocupare.
+        if (SDCard::isExclusiveRequested()) return "Card SD ocupat de alta operatiune";
+        if (Sound::isPlaying()) return "Redare audio in curs; reincercati";
+        if (!SDCard::acquireExclusive(1000)) return "Card SD ocupat";
+
+        File root = SD.open("/");
+        if (!root || !root.isDirectory()) {
+            if (root) root.close();
+            SDCard::releaseExclusive();
+            return "Radacina cardului SD nu poate fi citita";
+        }
+
+        // Rezerva pentru inchiderea JSON-ului: ],"truncated":true}
+        constexpr size_t TAIL_RESERVE = 24;
+        size_t used = static_cast<size_t>(snprintf(out, capacity, "{\"files\":["));
+        bool first = true;
+        bool truncated = false;
+        File entry = root.openNextFile();
+        while (entry) {
+            const char *name = entry.name();
+            if (name != nullptr && name[0] != '\0' && name[0] != '.') {
+                char escaped[96];
+                size_t escapedLength = 0;
+                for (const char *cursor = name; *cursor != '\0' && escapedLength + 3 < sizeof(escaped); ++cursor) {
+                    const uint8_t value = static_cast<uint8_t>(*cursor);
+                    if (value < 0x20) continue;
+                    if (value == '"' || value == '\\') escaped[escapedLength++] = '\\';
+                    escaped[escapedLength++] = static_cast<char>(value);
+                }
+                escaped[escapedLength] = '\0';
+
+                uint8_t id = 0;
+                const bool isDirectory = entry.isDirectory();
+                if (isDirectory || !parseAudioFilename(name, id)) id = 0;
+                char item[160];
+                const int itemLength = snprintf(item, sizeof(item),
+                    "%s{\"name\":\"%s\",\"size\":%lu,\"dir\":%s,\"id\":%u}",
+                    first ? "" : ",", escaped,
+                    static_cast<unsigned long>(isDirectory ? 0 : entry.size()),
+                    isDirectory ? "true" : "false", static_cast<unsigned>(id));
+                if (itemLength <= 0 || used + static_cast<size_t>(itemLength) + TAIL_RESERVE >= capacity) {
+                    truncated = true;
+                    entry.close();
+                    break;
+                }
+                memcpy(out + used, item, static_cast<size_t>(itemLength));
+                used += static_cast<size_t>(itemLength);
+                first = false;
+            }
+            entry.close();
+            entry = root.openNextFile();
+        }
+        root.close();
+        SDCard::releaseExclusive();
+
+        used += static_cast<size_t>(snprintf(out + used, capacity - used,
+                                             "],\"truncated\":%s}", truncated ? "true" : "false"));
+        length = used;
+        return nullptr;
+    }
+
     PlayResult playFromLittleFs(uint8_t id)
     {
         if (!sLittleFsReady) return PlayResult::NotReady;
