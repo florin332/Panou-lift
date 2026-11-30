@@ -125,16 +125,25 @@ namespace PresentationController
         // tranzactiile SD de pe Core 0. Comenzile queued se consuma dupa.
         if (SDCard::isExclusiveRequested()) return;
         static bool audioUpdateVisible = false;
-        if (AudioStorageService::displayRequested()) {
+        const bool audioOpActive = AudioStorageService::displayRequested();
+        const bool soundHoldActive = AudioStorageService::soundSettingsHold();
+        if (audioOpActive || soundHoldActive) {
             if (!audioUpdateVisible) {
                 Graphics::clearTargetScreen(GraphicsTarget::Panel);
-                Graphics::printMenuHeader(GraphicsTarget::Panel, "ACTUALIZARE AUDIO");
+                if (audioOpActive) {
+                    Graphics::printMenuHeader(GraphicsTarget::Panel, "ACTUALIZARE AUDIO");
+                    Graphics::printMenuLineExt(GraphicsTarget::Panel, 2, "Transfer", "SD > Flash", 0x07E0);
+                } else {
+                    Graphics::printMenuHeader(GraphicsTarget::Panel, "UPDATE SOUNDS");
+                    Graphics::printMenuLineExt(GraphicsTarget::Panel, 2, "Sursa", "Pagina web", 0x07E0);
+                }
                 Graphics::printMenuLineExt(GraphicsTarget::Panel, 1, "Stare", "Asteptati", 0xFFE0);
-                Graphics::printMenuLineExt(GraphicsTarget::Panel, 2, "Transfer", "SD > Flash", 0x07E0);
                 Graphics::printMenuLineExt(GraphicsTarget::Panel, 3, "Alimentare", "Nu opriti", 0xF800);
-                AudioStorageService::acknowledgeDisplay();
                 audioUpdateVisible = true;
             }
+            // Confirmarea se da la fiecare iteratie: daca un upload porneste
+            // in timpul sesiunii de gestionare, handshake-ul nu se blocheaza.
+            AudioStorageService::acknowledgeDisplay();
             return;
         }
         if (audioUpdateVisible) {

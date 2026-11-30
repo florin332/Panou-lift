@@ -329,7 +329,6 @@ static void handleCommand(const ServiceProtocol::Command &cmd) {
         }
 
         case ServiceProtocol::Command::Type::PlayLittleFsAudioFile: {
-            if (!checkService()) break;
             char response[32];
             switch (AudioStorageService::playFromLittleFs(cmd.param)) {
                 case AudioStorageService::PlayResult::Started:

@@ -63,16 +63,16 @@ Panoul de cabină are un singur canal RX, deci Service Box trimite ținta `1`.
 
 ## Grup 8 — Audio SD
 
-Comenzile `mb_83` sunt disponibile oricând, inclusiv în funcționare normală și fără Service Mode.
+Interogarea `mb_83` este disponibilă oricând, fără Service Mode. Redarea `mb_83 nn` necesită Service Mode activ și este accesibilă numai pe canalul serial (nu și din interfața web).
 
 | Comandă | Efect / răspuns |
 | --- | --- |
 | `mb_83` | Scanează cardul SD și listează fișierele audio cu nume valid. Răspunde cu `OK SD COUNT n`, apoi câte un `OK SD FILE nn filename size` pentru fiecare fișier (`nn` = ID `01`–`31`, `size` în octeți). |
-| `mb_83 nn` | Redă fișierul WAV cu ID-ul `nn` (`01`–`31`) prin streaming de pe SD către I2S. Format acceptat: PCM mono 16 kHz/16-bit. Răspunde `ACK_83 nn` când pornește redarea. |
+| `mb_83 nn` | Redă fișierul WAV cu ID-ul `nn` (`01`–`31`) prin streaming de pe SD către I2S. Format acceptat: PCM mono 16 kHz/16-bit. Necesită Service Mode. Răspunde `ACK_83 nn` când pornește redarea. |
 
 ## Grup 8 — Audio LittleFS
 
-Comanda `mb_84 nn` necesită Service Mode activ și redă slotul WAV `nn` (`01`–`31`) din LittleFS prin I2S. Citește numai chunk-ul audio validat și folosește ring-buffer-ul audio; nu citește de pe SD. Răspunde `ACK_84 nn` la pornire.
+Comanda `mb_84 nn` redă slotul WAV `nn` (`01`–`31`) din LittleFS prin I2S și este disponibilă fără Service Mode, pe serial și din interfața web după autentificare. Citește numai chunk-ul audio validat și folosește ring-buffer-ul audio; nu citește de pe SD. Răspunde `ACK_84 nn` la pornire.
 
 ## Erori comune
 

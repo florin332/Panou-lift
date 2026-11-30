@@ -10,6 +10,7 @@ const resetReasonText = reason => ({
 const themeToggle = $('theme-toggle');
 const homePage = $('home-page');
 const soundSettingsPage = $('sound-settings-page');
+const soundMgmtPage = $('sound-mgmt-page');
 const settingsNav = $('settings-nav');
 const homeNav = $('home-nav');
 const pageTitle = $('page-title');
@@ -23,16 +24,19 @@ themeToggle.addEventListener('change', () => {
   localStorage.setItem('webTheme', theme);
 });
 
-function showPage(showSoundSettings) {
-  homePage.hidden = showSoundSettings;
-  soundSettingsPage.hidden = !showSoundSettings;
-  settingsNav.hidden = showSoundSettings;
-  homeNav.hidden = !showSoundSettings;
-  pageTitle.textContent = showSoundSettings ? 'Setari sunet' : 'Stare lift';
+function showPage(page) {
+  homePage.hidden = page !== 'home';
+  soundSettingsPage.hidden = page !== 'settings';
+  soundMgmtPage.hidden = page !== 'sounds';
+  settingsNav.hidden = page !== 'home';
+  homeNav.hidden = page !== 'settings';
+  pageTitle.textContent = page === 'settings' ? 'Setari sunet'
+    : page === 'sounds' ? 'Gestionare sunete'
+    : 'Stare lift';
 }
 
-settingsNav.addEventListener('click', () => showPage(true));
-homeNav.addEventListener('click', () => showPage(false));
+settingsNav.addEventListener('click', () => showPage('settings'));
+homeNav.addEventListener('click', () => showPage('home'));
 
 let webAuthorization = '';
 let webAuthenticated = false;
@@ -89,7 +93,55 @@ function updateAudioUi() {
   $('audio-file').disabled = !webAuthenticated || !serviceModeActive || audioUploadBusy;
   $('audio-upload').disabled = !webAuthenticated || !serviceModeActive || audioUploadBusy ||
     !$('audio-file').files.length;
+  updateSlotPlayButtons();
 }
+
+// Redare directa a sloturilor LittleFS (mb_84), disponibila dupa autentificare.
+const slotPlayGrid = $('slot-play-grid');
+for (let slot = 1; slot <= 31; slot++) {
+  const id = String(slot).padStart(2, '0');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Slot ' + id;
+  button.onclick = () => command('/api/service', 'mb_84 ' + id);
+  slotPlayGrid.appendChild(button);
+}
+
+function updateSlotPlayButtons() {
+  slotPlayGrid.querySelectorAll('button').forEach(b => { b.disabled = !webAuthenticated; });
+  $('sound-mgmt-nav').disabled = !webAuthenticated;
+}
+
+// Intrarea in pagina de gestionare: intai ingheata display-ul panoului
+// ("UPDATE SOUNDS"), apoi avanseaza. Back dezgheata si revine.
+$('sound-mgmt-nav').onclick = async () => {
+  if (!webAuthenticated) return;
+  try {
+    const r = await fetch('/api/audio/display', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'Authorization': webAuthorization },
+      body: 'HOLD'
+    });
+    if (!r.ok) {
+      text('result', 'Eroare ' + r.status + ': ' + (await r.text()));
+      return;
+    }
+    showPage('sounds');
+  } catch (e) {
+    text('result', 'Eroare de conexiune');
+  }
+};
+
+$('sound-mgmt-back').onclick = async () => {
+  try {
+    await fetch('/api/audio/display', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'Authorization': webAuthorization },
+      body: 'RELEASE'
+    });
+  } catch (e) { /* revine oricum la pagina principala */ }
+  showPage('home');
+};
 
 function validateWav(buffer) {
   const view = new DataView(buffer);

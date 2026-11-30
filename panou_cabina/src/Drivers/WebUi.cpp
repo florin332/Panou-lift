@@ -373,6 +373,25 @@ namespace
         sendText(400, "Bad Request", "Lipseste continutul WAV");
     }
 
+    // Inghetarea display-ului pentru pagina web de gestionare sunete.
+    // Corp: HOLD (ingheata cu "UPDATE SOUNDS") sau RELEASE (revine la live).
+    void handleAudioDisplayHold()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        if (strcmp(sRequest.body, "HOLD") == 0) {
+            AudioStorageService::setSoundSettingsHold(true);
+            sendText(200, "OK", "Display inghetat");
+            return;
+        }
+        if (strcmp(sRequest.body, "RELEASE") == 0) {
+            AudioStorageService::setSoundSettingsHold(false);
+            sendText(200, "OK", "Display reluat");
+            return;
+        }
+        sendText(400, "Bad Request", "Corp asteptat: HOLD sau RELEASE");
+    }
+
     void handleService()
     {
         if (!requireAuth()) return;
@@ -553,6 +572,7 @@ namespace
         { "POST", "/api/network", handleNetwork },
         { "POST", "/api/update/upload", handleUploadNoBody },
         { "POST", "/api/audio/upload", handleAudioUploadNoBody },
+        { "POST", "/api/audio/display", handleAudioDisplayHold },
         { "POST", "/api/update/verify", handleUpdateVerify },
         { "POST", "/api/update/apply",  handleUpdateApply },
         { "POST", "/api/update/cancel", handleUpdateCancel },

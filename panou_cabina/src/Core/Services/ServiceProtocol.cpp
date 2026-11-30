@@ -188,6 +188,8 @@ static void parseLine(const char* line) {
     } else if (strcmp(line, "mb_83") == 0) {
         cmd.type = Command::Type::QuerySdAudioFiles;
     } else if (strncmp(line, "mb_83", 5) == 0 && line[5] == ' ') {
+        // Redarea de pe SD este rezervata canalului serial, in Service Mode.
+        if (!checkServiceMode()) return;
         const char* arg = numericArg(line + 5);
         if (strlen(arg) != 2 || arg[0] < '0' || arg[0] > '9' ||
             arg[1] < '0' || arg[1] > '9') {
@@ -202,7 +204,7 @@ static void parseLine(const char* line) {
         cmd.type = Command::Type::PlaySdAudioFile;
         cmd.param = id;
     } else if (strncmp(line, "mb_84", 5) == 0 && line[5] == ' ') {
-        if (!checkServiceMode()) return;
+        // Redarea slotului LittleFS este libera (serial si web autentificat).
         const char* arg = numericArg(line + 5);
         if (strlen(arg) != 2 || arg[0] < '0' || arg[0] > '9' ||
             arg[1] < '0' || arg[1] > '9') {

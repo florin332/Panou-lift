@@ -59,6 +59,7 @@ namespace AudioStorageService
         SlotInfo sSlotInfo[32] = {};
         std::atomic<bool> sDisplayRequested{false};
         std::atomic<bool> sDisplayAck{false};
+        std::atomic<bool> sSoundSettingsHold{false};
         std::atomic<uint8_t> sStopEventSlot{1};
         std::atomic<uint8_t> sAlarmEventSlot{2};
         std::atomic<uint8_t> sOverloadEventSlot{3};
@@ -672,5 +673,15 @@ namespace AudioStorageService
     void acknowledgeDisplay()
     {
         sDisplayAck.store(true, std::memory_order_release);
+    }
+
+    void setSoundSettingsHold(bool active)
+    {
+        sSoundSettingsHold.store(active, std::memory_order_release);
+    }
+
+    bool soundSettingsHold()
+    {
+        return sSoundSettingsHold.load(std::memory_order_acquire);
     }
 }

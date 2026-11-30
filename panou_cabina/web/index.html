@@ -105,6 +105,11 @@
 
     <div class="ota" id="audio-section" hidden>
       <h3>Sunete WAV</h3>
+      <h4>Redare sloturi (memoria interna)</h4>
+      <div class="actions" id="slot-play-grid"></div>
+      <div class="actions">
+        <button type="button" id="sound-mgmt-nav" disabled>Gestionare sunete</button>
+      </div>
       <p class="ota-hint">WAV PCM mono, 16 kHz, 16-bit. Panoul verifica CRC32 si formatul inainte de copierea in memoria audio.</p>
       <input type="file" id="audio-file" accept=".wav">
       <div class="progress"><div id="audio-progress"></div></div>
@@ -140,6 +145,13 @@
           <button type="button">Gain microfon</button>
         </div>
       </section>
+    </div>
+  </section>
+  <section id="sound-mgmt-page" hidden>
+    <h2>Gestionare sunete</h2>
+    <p class="ota-hint">Display-ul panoului este inghetat (UPDATE SOUNDS) pe durata acestei pagini.</p>
+    <div class="actions">
+      <button type="button" id="sound-mgmt-back">Inapoi la pagina principala</button>
     </div>
   </section>
 </main>

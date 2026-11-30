@@ -22,7 +22,7 @@ A failed login returns `401` with a short reason that is also shown in the page:
 
 `GET /api/state` returns lift position, destination, direction and service state; uptime and reset reason; receive/error counters; current network address; and configured system/network settings.
 
-`POST /api/service` accepts one ASCII `text/plain` service command. Supported commands include service entry/exit, display test/reset, communication-page and receive-counter controls, lift number (`mb_11 <number>`), audio gain (`mb_12 <gain>`), LittleFS WAV test playback (`mb_84 NN`, IDs `01`–`31`, Service Mode required), and restoring defaults (`mb_30`). Commands use the same `ServiceProtocol` dispatcher as USB and the existing service TCP channel.
+`POST /api/service` accepts one ASCII `text/plain` service command. Supported commands include service entry/exit, display test/reset, communication-page and receive-counter controls, lift number (`mb_11 <number>`), audio gain (`mb_12 <gain>`), LittleFS WAV playback (`mb_84 NN`, IDs `01`–`31`, no Service Mode required), and restoring defaults (`mb_30`). SD playback (`mb_83 NN`) is serial-only, in Service Mode. Commands use the same `ServiceProtocol` dispatcher as USB and the existing service TCP channel. Entering the sound-management page first freezes the panel display with an `UPDATE SOUNDS` message (`POST /api/audio/display`, body `HOLD`); the back button releases it (`RELEASE`).
 
 `POST /api/network` accepts `DHCP` or `STATIC <ip> <subnet> <gateway> <dns>`. Static values are validated and saved in a checksummed EEPROM record. The current network session is not interrupted; restart the panel to apply changes. The MAC and existing TCP listener roles/ports remain fixed.
 

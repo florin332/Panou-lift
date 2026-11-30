@@ -58,6 +58,11 @@ namespace AudioStorageService
 
     bool displayRequested();
     void acknowledgeDisplay();
+
+    // Inghetare display pentru sesiunea web de gestionare sunete (mesaj
+    // "UPDATE SOUNDS"); separata de operatiunile de upload/indexare.
+    void setSoundSettingsHold(bool active);
+    bool soundSettingsHold();
 }
 
 #endif
