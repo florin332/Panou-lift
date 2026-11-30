@@ -291,23 +291,6 @@ namespace Settings
         }
     }
 
-    bool setAudioEventSlot(AudioEvent event, uint8_t slot)
-    {
-        if (slot < 1 || slot > 31) return false;
-        uint8_t *target = nullptr;
-        switch (event) {
-            case AudioEvent::Stop: target = &audioEvents.stopSlot; break;
-            case AudioEvent::Alarm: target = &audioEvents.alarmSlot; break;
-            case AudioEvent::Overload: target = &audioEvents.overloadSlot; break;
-            default: return false;
-        }
-        const uint8_t previous = *target;
-        *target = slot;
-        if (saveAudioEventSettings()) return true;
-        *target = previous;
-        return false;
-    }
-
     bool resetDefaults()
     {
         loadDefaults();

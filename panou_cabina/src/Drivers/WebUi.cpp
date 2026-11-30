@@ -255,13 +255,6 @@ namespace
             const uint8_t id = static_cast<uint8_t>((command[6] - '0') * 10 + (command[7] - '0'));
             if (id >= 1 && id <= 31) return true;
         }
-        if (strncmp(command, "mb_99 ", 6) == 0 && strlen(command) == 10 &&
-            command[6] >= '0' && command[6] <= '9' &&
-            command[7] >= '0' && command[7] <= '9' && command[8] == ' ' &&
-            command[9] >= '1' && command[9] <= '3') {
-            const uint8_t id = static_cast<uint8_t>((command[6] - '0') * 10 + (command[7] - '0'));
-            if (id >= 1 && id <= 31) return true;
-        }
         if (strncmp(command, "mb_11 ", 6) == 0 || strncmp(command, "mb_12 ", 6) == 0) return true;
         return false;
     }

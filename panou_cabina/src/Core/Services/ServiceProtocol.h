@@ -19,7 +19,6 @@ struct Command {
         QuerySdAudioFiles, // mb_83
         PlaySdAudioFile, // mb_83 nn
         PlayLittleFsAudioFile, // mb_84 nn
-        AssignAudioEventSlot, // mb_99 xx y
         ResetDisplay,     // mb_31 1
         StartDisplayTest, // mb_32 1
         StopDisplayTest,  // mb_33

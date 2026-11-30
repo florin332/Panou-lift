@@ -588,24 +588,6 @@ namespace AudioStorageService
         sPendingPlaybackId.store(id, std::memory_order_release);
     }
 
-    bool assignEventSlot(Settings::AudioEvent event, uint8_t slot)
-    {
-        if (slot < 1 || slot > 31 || !Settings::setAudioEventSlot(event, slot)) return false;
-        switch (event) {
-            case Settings::AudioEvent::Stop:
-                sStopEventSlot.store(slot, std::memory_order_release);
-                return true;
-            case Settings::AudioEvent::Alarm:
-                sAlarmEventSlot.store(slot, std::memory_order_release);
-                return true;
-            case Settings::AudioEvent::Overload:
-                sOverloadEventSlot.store(slot, std::memory_order_release);
-                return true;
-            default:
-                return false;
-        }
-    }
-
     void requestPlayEvent(Settings::AudioEvent event)
     {
         uint8_t slot = 0;
