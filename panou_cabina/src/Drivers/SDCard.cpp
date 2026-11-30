@@ -18,6 +18,7 @@ namespace
     bool initialized = false;
     std::atomic<bool> sExclusiveRequested{false};
     std::atomic<bool> sExclusiveAck{false};
+    std::atomic<uint8_t> sPendingPlayId{0};
     SDCard::AudioFileInfo audioFiles[AUDIO_FILE_CAPACITY] = {};
     uint8_t sAudioFileCount = 0;
     File audioTestFile;
@@ -269,6 +270,12 @@ namespace SDCard
         return PlayResult::Started;
     }
 
+    void requestPlayAudioFile(uint8_t id)
+    {
+        if (id == 0 || id > AUDIO_FILE_CAPACITY) return;
+        sPendingPlayId.store(id, std::memory_order_release);
+    }
+
     void update()
     {
         // Handshake de acces exclusiv (upload/verificare update): terminam
@@ -282,6 +289,8 @@ namespace SDCard
             return;
         }
         sExclusiveAck.store(false, std::memory_order_relaxed);
+        const uint8_t pendingId = sPendingPlayId.exchange(0, std::memory_order_acq_rel);
+        if (pendingId != 0) playAudioFile(pendingId);
         updateAudioPlayback();
     }
 

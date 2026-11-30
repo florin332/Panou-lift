@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "AudioStorageService.h"
 #include "ConfigurationService.h"
+#include "SDCard.h"
 #include "ServiceMenu.h"
 #include "ServiceProtocol.h"
 #include "SharedPanel.h"
@@ -411,6 +412,33 @@ namespace
         sendResponse(200, "OK", "application/json; charset=utf-8", json, length, true);
     }
 
+    // Corp: ID-ul fisierului SD, doua cifre 01-31.
+    void handleAudioSdPlay()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        const char *body = sRequest.body;
+        if (sRequest.bodyLength != 2 || body[0] < '0' || body[0] > '9' || body[1] < '0' || body[1] > '9') {
+            sendText(400, "Bad Request", "ID invalid");
+            return;
+        }
+        const uint8_t id = static_cast<uint8_t>((body[0] - '0') * 10 + (body[1] - '0'));
+        if (id == 0 || id > 31) {
+            sendText(400, "Bad Request", "ID invalid");
+            return;
+        }
+        if (!SDCard::isReady()) {
+            sendText(409, "Conflict", "Card SD indisponibil");
+            return;
+        }
+        if (SDCard::isExclusiveRequested()) {
+            sendText(409, "Conflict", "Card SD ocupat de alta operatiune");
+            return;
+        }
+        SDCard::requestPlayAudioFile(id);
+        sendText(202, "Accepted", "Redare ceruta");
+    }
+
     void handleService()
     {
         if (!requireAuth()) return;
@@ -593,6 +621,7 @@ namespace
         { "POST", "/api/audio/upload", handleAudioUploadNoBody },
         { "POST", "/api/audio/display", handleAudioDisplayHold },
         { "POST", "/api/audio/sdlist", handleAudioSdList },
+        { "POST", "/api/audio/sdplay", handleAudioSdPlay },
         { "POST", "/api/update/verify", handleUpdateVerify },
         { "POST", "/api/update/apply",  handleUpdateApply },
         { "POST", "/api/update/cancel", handleUpdateCancel },

@@ -27,6 +27,8 @@ namespace SDCard
     uint8_t audioFileCount();
     bool audioFileInfo(uint8_t index, AudioFileInfo &info);
     PlayResult playAudioFile(uint8_t id);
+    // Cerere de redare din alt nucleu; executata de update() pe Core 1.
+    void requestPlayAudioFile(uint8_t id);
     void update();
 
     // Coordonare cu UpdateService: oprirea stream-ului audio la cerere si

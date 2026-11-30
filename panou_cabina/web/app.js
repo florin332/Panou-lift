@@ -166,6 +166,15 @@ async function loadSdList() {
         cell.textContent = value;
         row.appendChild(cell);
       });
+      const playCell = document.createElement('td');
+      if (!f.dir && f.id) {
+        const play = document.createElement('button');
+        play.type = 'button';
+        play.textContent = 'Reda';
+        play.onclick = () => playSdFile(f.id);
+        playCell.appendChild(play);
+      }
+      row.appendChild(playCell);
       return row;
     }));
     status.textContent = files.length + ' intrari' +
@@ -178,6 +187,22 @@ async function loadSdList() {
 }
 
 $('sd-list-refresh').onclick = loadSdList;
+
+async function playSdFile(id) {
+  const slot = String(id).padStart(2, '0');
+  try {
+    const r = await fetch('/api/audio/sdplay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'Authorization': webAuthorization },
+      body: slot
+    });
+    $('sd-list-status').textContent = r.ok
+      ? 'Redare ceruta: ID ' + slot
+      : 'Eroare ' + r.status + ': ' + (await r.text());
+  } catch (e) {
+    $('sd-list-status').textContent = 'Eroare de conexiune';
+  }
+}
 
 $('sound-mgmt-back').onclick = async () => {
   try {
