@@ -15,7 +15,8 @@ namespace
     constexpr int I2S_BCLK = 8;
     constexpr int I2S_DATA = 10;
     constexpr int AUDIO_SAMPLE_RATE = 16000;
-    constexpr size_t DMA_BUFFER_COUNT = 8;
+    // 32 x 256 cadre = 512 ms: acopera blocajele Core 0 din cererile HTTP (W5500 write/stop blocante).
+    constexpr size_t DMA_BUFFER_COUNT = 16;
     constexpr size_t DMA_BUFFER_WORDS = 256;
     constexpr size_t DMA_QUEUE_BYTES = DMA_BUFFER_COUNT * DMA_BUFFER_WORDS * sizeof(uint32_t);
     constexpr size_t SD_STREAM_RING_SAMPLES = 8192;
