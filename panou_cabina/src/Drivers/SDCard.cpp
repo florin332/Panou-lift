@@ -248,8 +248,14 @@ namespace SDCard
             selected = &audioFiles[index];
         }
         if (selected == nullptr) return PlayResult::NotFound;
+        return playAudioPath(selected->name);
+    }
 
-        audioTestFile = SD.open(selected->name, FILE_READ);
+    PlayResult playAudioPath(const char *name)
+    {
+        if (!initialized) return PlayResult::NotReady;
+        if (audioTestReading || Sound::isSdStreamActive()) return PlayResult::Busy;
+        audioTestFile = SD.open(name, FILE_READ);
         if (!audioTestFile) return PlayResult::NotFound;
 
         uint32_t dataOffset = 0;

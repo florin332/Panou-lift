@@ -232,7 +232,8 @@ async function loadSlots() {
     $('slot-list-body').replaceChildren(...data.slots.map(s => {
       const id = String(s.id).padStart(2, '0');
       const mapped = Object.keys(events).filter(k => data.mapped[k] === s.id).map(k => events[k]);
-      const state = s.valid ? 'Valid' : (s.source ? 'Corupt' : 'Gol');
+      const sdNote = s.sd === 'valid' ? ' (redare de pe SD)' : (s.sd === 'invalid' ? ' (sursa SD invalida)' : '');
+      const state = s.valid ? 'Valid' : (s.source ? 'Corupt' + sdNote : 'Gol');
       if (!s.valid && mapped.length) faults++;
       const row = document.createElement('tr');
       if (!s.valid && mapped.length) row.className = 'slot-fault';

@@ -81,6 +81,12 @@ namespace AudioStorageService
         File sCheckFile;
         uint32_t sCheckCrc = 0xFFFFFFFFUL;
         uint8_t sCheckBuffer[IO_BUFFER_SIZE] = {};
+        bool sCheckOnSd = false;
+        // S3b: starea sursei SD a sloturilor mapate invalide (scrisa pe Core 1).
+        enum class SdSource : uint8_t { Unknown, Valid, Invalid };
+        std::atomic<uint8_t> sSdSource[SLOT_COUNT + 1] = {};
+        std::atomic<bool> sSourceCheckRequested{false};
+        uint16_t sSourceMask = 0;
         // DOAR PENTRU TEST: slotul indicat pica verificarea S5; trebuie sa ramana 0.
         constexpr uint8_t TEST_FAIL_CHECK_SLOT = 0;
         bool sSdExclusive = false;
@@ -380,15 +386,46 @@ namespace AudioStorageService
             sCheckSlot = 0;
         }
 
+        uint16_t mappedSlotMask()
+        {
+            const uint8_t mapped[] = {
+                sStopEventSlot.load(std::memory_order_relaxed),
+                sAlarmEventSlot.load(std::memory_order_relaxed),
+                sOverloadEventSlot.load(std::memory_order_relaxed)
+            };
+            uint16_t mask = 0;
+            for (uint8_t id : mapped) {
+                if (id >= 1 && id <= SLOT_COUNT) mask = static_cast<uint16_t>(mask | (1U << id));
+            }
+            return mask;
+        }
+
+        void queueSourceCheck(uint8_t id)
+        {
+            sSdSource[id].store(static_cast<uint8_t>(SdSource::Unknown), std::memory_order_release);
+            sSourceMask = static_cast<uint16_t>(sSourceMask | (1U << id));
+        }
+
         void finishSlotCheck(bool ok)
         {
             const uint8_t id = sCheckSlot;
+            const bool onSd = sCheckOnSd;
             abortSlotCheckFile();
+            if (onSd) {
+                sSourceMask = static_cast<uint16_t>(sSourceMask & ~(1U << id));
+                sSdSource[id].store(static_cast<uint8_t>(ok ? SdSource::Valid : SdSource::Invalid),
+                                    std::memory_order_release);
+                return;
+            }
             sCheckMask = static_cast<uint16_t>(sCheckMask & ~(1U << id));
-            if (!ok) invalidateSlot(id);
+            if (!ok) {
+                invalidateSlot(id);
+                if (sSlotsFile.records[id - 1].used == 1) queueSourceCheck(id);
+            }
         }
 
-        // Un bloc per apel; slotul intrerupt de o redare se reia de la inceput.
+        // Un bloc per apel; fisierul intrerupt de o redare se reia de la inceput.
+        // Intai sloturile LittleFS mapate, apoi sursele SD ale sloturilor mapate invalide.
         void updateSlotCheck()
         {
             if (!sLittleFsReady || sUploadActive.load(std::memory_order_acquire)) {
@@ -398,35 +435,53 @@ namespace AudioStorageService
             if (sCheckRequested.exchange(false, std::memory_order_acq_rel)) {
                 abortSlotCheckFile();
                 sCheckMask = 0;
-                const uint8_t mapped[] = {
-                    sStopEventSlot.load(std::memory_order_relaxed),
-                    sAlarmEventSlot.load(std::memory_order_relaxed),
-                    sOverloadEventSlot.load(std::memory_order_relaxed)
-                };
-                for (uint8_t id : mapped) {
-                    if (id >= 1 && id <= SLOT_COUNT && sSlots[id]) {
+                const uint16_t mapped = mappedSlotMask();
+                for (uint8_t id = 1; id <= SLOT_COUNT; id++) {
+                    if ((mapped & (1U << id)) && sSlots[id]) {
                         sCheckMask = static_cast<uint16_t>(sCheckMask | (1U << id));
                     }
                 }
             }
-            if (sPendingPlayback.load(std::memory_order_acquire) != 0) {
+            if (sSourceCheckRequested.exchange(false, std::memory_order_acq_rel)) {
+                if (sCheckOnSd) abortSlotCheckFile();
+                sSourceMask = 0;
+                const uint16_t mapped = mappedSlotMask();
+                for (uint8_t id = 1; id <= SLOT_COUNT; id++) {
+                    sSdSource[id].store(static_cast<uint8_t>(SdSource::Unknown), std::memory_order_release);
+                    if ((mapped & (1U << id)) && !sSlots[id] && sSlotsFile.records[id - 1].used == 1) {
+                        queueSourceCheck(id);
+                    }
+                }
+            }
+            if (sPendingPlayback.load(std::memory_order_acquire) != 0 || Sound::isSdStreamActive()) {
                 abortSlotCheckFile();
                 return;
             }
             if (sCheckSlot == 0) {
-                if (sCheckMask == 0) return;
+                const bool onSd = sCheckMask == 0;
+                const uint16_t mask = onSd ? sSourceMask : sCheckMask;
+                if (mask == 0 || (onSd && !SDCard::isReady())) return;
                 uint8_t id = 1;
-                while (!(sCheckMask & (1U << id))) id++;
+                while (!(mask & (1U << id))) id++;
                 sCheckSlot = id;
-                if (!sSlots[id]) {
-                    sCheckMask = static_cast<uint16_t>(sCheckMask & ~(1U << id));
+                sCheckOnSd = onSd;
+                const SlotRecord &record = sSlotsFile.records[id - 1];
+                if (onSd ? (sSlots[id] || record.used != 1) : !sSlots[id]) {
+                    if (onSd) sSourceMask = static_cast<uint16_t>(sSourceMask & ~(1U << id));
+                    else sCheckMask = static_cast<uint16_t>(sCheckMask & ~(1U << id));
                     sCheckSlot = 0;
                     return;
                 }
-                char path[12];
-                snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
                 sCheckCrc = 0xFFFFFFFFUL;
-                sCheckFile = LittleFS.open(path, "r");
+                if (onSd) {
+                    char path[40];
+                    snprintf(path, sizeof(path), "/%s", record.source);
+                    sCheckFile = SD.open(path, FILE_READ);
+                } else {
+                    char path[12];
+                    snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
+                    sCheckFile = LittleFS.open(path, "r");
+                }
                 if (!sCheckFile) finishSlotCheck(false);
                 return;
             }
@@ -439,9 +494,10 @@ namespace AudioStorageService
                 sCheckCrc = crc32Update(sCheckCrc, sCheckBuffer, static_cast<size_t>(bytesRead));
                 return;
             }
+            // Referinta din slots.dat provine din manifest, deci egalitatea valideaza si sursa SD.
             const SlotRecord &record = sSlotsFile.records[sCheckSlot - 1];
             finishSlotCheck(record.used == 1 && ~sCheckCrc == record.crc32 &&
-                            sCheckSlot != TEST_FAIL_CHECK_SLOT);
+                            (sCheckOnSd || sCheckSlot != TEST_FAIL_CHECK_SLOT));
         }
 
         bool copySdFileToLittleFs(const char *sdPath, uint8_t id, uint32_t sourceCrc,
@@ -677,6 +733,8 @@ namespace AudioStorageService
             sDisplayAck.store(false, std::memory_order_relaxed);
             sState = finalState;
             if (error != nullptr) snprintf(sError, sizeof(sError), "%s", error);
+            // Uploadul poate inlocui sursa SD a unui slot.
+            sSourceCheckRequested.store(true, std::memory_order_release);
         }
 
         void fail(const char *error)
@@ -787,6 +845,7 @@ namespace AudioStorageService
             if (validWavAndCrc(file, crc, info) && crc == record.crc32) setSlot(id, info, crc);
             file.close();
         }
+        sSourceCheckRequested.store(true, std::memory_order_release);
     }
 
     void update()
@@ -952,6 +1011,7 @@ namespace AudioStorageService
             return sError;
         }
         endSlotOperation();
+        sSourceCheckRequested.store(true, std::memory_order_release);
         return error != nullptr ? operationError(error) : nullptr;
     }
 
@@ -972,6 +1032,7 @@ namespace AudioStorageService
         snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(slot));
         const bool removed = !LittleFS.exists(path) || LittleFS.remove(path);
         endSlotOperation();
+        sSourceCheckRequested.store(true, std::memory_order_release);
         return removed ? nullptr : operationError("Fisierul slotului nu poate fi sters");
     }
 
@@ -986,10 +1047,13 @@ namespace AudioStorageService
             const SlotRecord &record = sSlotsFile.records[id - 1];
             char source[32];
             appendSafeName(source, sizeof(source), record.used == 1 ? record.source : "");
+            static const char *const kSdState[] = { "unknown", "valid", "invalid" };
+            const uint8_t sdState = sSdSource[id].load(std::memory_order_acquire);
             used += static_cast<size_t>(snprintf(out + used, capacity - used,
-                "%s{\"id\":%u,\"valid\":%s,\"source\":\"%s\",\"crc\":\"%08lx\"}",
+                "%s{\"id\":%u,\"valid\":%s,\"source\":\"%s\",\"crc\":\"%08lx\",\"sd\":\"%s\"}",
                 id == 1 ? "" : ",", static_cast<unsigned>(id), sSlots[id] ? "true" : "false",
-                source, static_cast<unsigned long>(record.used == 1 ? record.crc32 : 0)));
+                source, static_cast<unsigned long>(record.used == 1 ? record.crc32 : 0),
+                kSdState[sdState <= 2 ? sdState : 0]));
         }
         if (used < capacity) used += static_cast<size_t>(snprintf(out + used, capacity - used, "]}"));
         return used < capacity ? used : 0;
@@ -1176,6 +1240,18 @@ namespace AudioStorageService
         sCheckRequested.store(true, std::memory_order_release);
     }
 
+    // Pas de avarie provizoriu (vezi events_todo S3b): poate fi eliminat, cu trecere directa la hardcodat.
+    bool playSdSource(uint8_t slot)
+    {
+        if (slot == 0 || slot > SLOT_COUNT || !SDCard::isReady()) return false;
+        const SlotRecord &record = sSlotsFile.records[slot - 1];
+        if (record.used != 1 ||
+            sSdSource[slot].load(std::memory_order_acquire) != static_cast<uint8_t>(SdSource::Valid)) {
+            return false;
+        }
+        return SDCard::playAudioPath(record.source) == SDCard::PlayResult::Started;
+    }
+
     void updateCore1()
     {
         if (!sPlaybackActive) {
@@ -1188,7 +1264,8 @@ namespace AudioStorageService
                     const bool consumed = sPendingPlayback.compare_exchange_strong(
                         expected, 0, std::memory_order_acq_rel);
                     const uint8_t event = static_cast<uint8_t>(request >> 8);
-                    if (consumed && result != PlayResult::Started && event != 0) {
+                    if (consumed && result != PlayResult::Started && event != 0 &&
+                        !playSdSource(static_cast<uint8_t>(request & 0xFF))) {
                         sPendingFallback.store(event, std::memory_order_release);
                     }
                 }
