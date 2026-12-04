@@ -1,4 +1,5 @@
 #include "PanelRenderer.h"
+#include "AudioStorageService.h"
 #include "Graphics.h"
 #include "DisplayGeometry.h"
 #include "Config.h"
@@ -26,6 +27,7 @@ namespace {
         TextWidget wFloor;
         TextWidget wEtd;
         TextWidget wLabel;
+        TextWidget wSlotFault;
         bool firstRender = true;
         int lastPos = -1;
         int lastEtd = -1;
@@ -86,6 +88,7 @@ namespace {
         st.wFloor.reset();
         st.wEtd.reset();
         st.wLabel.reset();
+        st.wSlotFault.reset();
     }
 
     // Toate pozițiile se calculează din rezoluția ecranului și metricile
@@ -182,6 +185,21 @@ namespace {
         drawTextDirty(target, st.wFloor, posStr, xFloor, yFloor, &oneslot100, C_GREEN);
     }
 
+    // Indicator mic "S !" in coltul dreapta-jos: slot audio mapat invalid.
+    void drawSlotFault(GraphicsTarget target, PanelScreenState &st) {
+        static const char* const kText = "S !";
+        if (!AudioStorageService::mappedSlotFault()) {
+            eraseWidget(target, st.wSlotFault);
+            return;
+        }
+        const DisplayGeom::TextBounds b = DisplayGeom::measure(&universalis12, kText);
+        const int16_t margin = 2;
+        const int16_t x = static_cast<int16_t>(DisplayGeom::screenW() - margin - b.right);
+        const int16_t y = DisplayGeom::baselineForBottom(&universalis12, kText,
+                                                         DisplayGeom::screenH() - margin);
+        drawTextDirty(target, st.wSlotFault, kText, x, y, &universalis12, C_YELLOW);
+    }
+
     PanelScreenState stPanel;
 }
 
@@ -215,6 +233,7 @@ void render(GraphicsTarget target, const LiftState &lift, const char* label) {
         } else {
             eraseWidget(target, st.wFloor);
             eraseWidget(target, st.wEtd);
+            eraseWidget(target, st.wSlotFault);
         }
         resetAllWidgets(st);
         st.layout = newLayout;
@@ -226,6 +245,7 @@ void render(GraphicsTarget target, const LiftState &lift, const char* label) {
     // --- 3. SAME LAYOUT - DIRTY CHECK ---
     if (lift.pos == st.lastPos && lift.etd == st.lastEtd
         && lift.svc == st.lastSvc) {
+        drawSlotFault(target, st);
         return;
     }
 
@@ -264,6 +284,7 @@ void render(GraphicsTarget target, const LiftState &lift, const char* label) {
     st.lastPos = lift.pos;
     st.lastEtd = lift.etd;
     st.lastSvc = lift.svc;
+    drawSlotFault(target, st);
 }
 
 } // namespace PanelRenderer

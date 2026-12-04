@@ -53,7 +53,9 @@ S1. **10 sloturi:** `SLOT_COUNT = 10` în firmware, comenzi și web; ștergerea 
   - **Stare:** implementat. Temporar, uploadul încă copiază automat în slotul egal cu ID-ul pentru ID `01`–`10`; copierea automată se elimină la S4. Test fizic trecut.
 S2. **`slots.dat` + verificare la boot** față de CRC-ul de referință; sloturile fără intrare devin invalide.
   - **Stare:** implementat — `slots.dat` (magic, versiune, 10 înregistrări `used/crc32/source[32]`, CRC32 propriu), scriere atomică prin `slots.tmp` + rename. Înregistrarea se șterge înaintea suprascrierii slotului și se scrie după read-back reușit. Test fizic trecut.
-S3. **Lanțul de fallback la eveniment** (slot → SD după numele din `slots.dat` → hardcodat → liniște); cererea de redare păstrează evenimentul, iar fallback-ul hardcodat este cerut de pe Core 1 către Core 0. Indicatorul „S !” pe LCD.
+S3a. **Fallback hardcodat + indicator:** lanțul slot → hardcodat → liniște; cererea de redare păstrează evenimentul (`slot | event << 8`), iar Core 1 cere fallback-ul către Core 0 (`updateFallback()`). Indicatorul „S !” (universalis12, galben) în colțul dreapta-jos apare când un slot mapat pe un eveniment este invalid.
+  - **Stare:** implementat. `AUDIO_EVENTS_VERSION` = 2 resetează maparea veche `mb_99` la Stop/01, Alarmă/02, Overload/03; `SLOTS_VERSION` = 2 a invalidat sloturile pentru test. Test fizic trecut.
+S3b. **Pasul SD în lanț** (slot → SD după numele din `slots.dat`, validat față de manifest → hardcodat); se face după S4, care introduce manifestul.
 S4. **Manifest `/SOUNDS.CRC` + upload strict în 2 pași:** uploadul scrie numai pe SD și actualizează manifestul; endpoint și interfață „Încarcă în slot” (fișier SD → slot ales, Service Mode); starea sloturilor în web.
 S5. **Verificarea incrementală la Liber → Ocupat** pe Core 1, numai pentru sloturile mapate.
 S6. **Reparare automată** (ulterior).

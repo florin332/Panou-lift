@@ -19,7 +19,8 @@ namespace
     constexpr uint32_t NETWORK_MAGIC    = 0x4E455457UL;  // "NETW"
     constexpr uint16_t NETWORK_VERSION  = 1;
     constexpr uint32_t AUDIO_EVENTS_MAGIC = 0x41554445UL; // "AUDE"
-    constexpr uint8_t  AUDIO_EVENTS_VERSION = 1;
+    // v2: ignora maparea veche setata prin mb_99.
+    constexpr uint8_t  AUDIO_EVENTS_VERSION = 2;
 
     struct PersistedData
     {

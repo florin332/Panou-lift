@@ -37,7 +37,7 @@ namespace AudioStorageService
         };
 
         constexpr uint32_t SLOTS_MAGIC = 0x534C5444UL;
-        constexpr uint16_t SLOTS_VERSION = 1;
+        constexpr uint16_t SLOTS_VERSION = 2;
         constexpr const char *SLOTS_PATH = "slots.dat";
         constexpr const char *SLOTS_TEMP_PATH = "slots.tmp";
 
@@ -70,7 +70,10 @@ namespace AudioStorageService
         uint32_t sExpectedCrc = 0;
         uint32_t sUploadCrc = 0xFFFFFFFFUL;
         uint32_t sStartedAt = 0;
-        std::atomic<uint8_t> sPendingPlaybackId{0};
+        // Octetul mic = slot, octetul mare = Settings::AudioEvent (None = fara fallback).
+        std::atomic<uint16_t> sPendingPlayback{0};
+        std::atomic<uint8_t> sPendingFallback{0};
+        std::atomic<bool> sMappedSlotFault{false};
         bool sSdExclusive = false;
         bool sLittleFsReady = false;
         std::atomic<bool> sUploadActive{false};
@@ -252,6 +255,20 @@ namespace AudioStorageService
             return inspectWav(file, info) && calculateFileCrc(file, crc);
         }
 
+        void refreshMappedSlotFault()
+        {
+            const uint8_t mapped[] = {
+                sStopEventSlot.load(std::memory_order_relaxed),
+                sAlarmEventSlot.load(std::memory_order_relaxed),
+                sOverloadEventSlot.load(std::memory_order_relaxed)
+            };
+            bool fault = false;
+            for (uint8_t id : mapped) {
+                if (id == 0 || id > SLOT_COUNT || !sSlots[id]) fault = true;
+            }
+            sMappedSlotFault.store(fault, std::memory_order_release);
+        }
+
         void setSlot(uint8_t id, const WavInfo &info, uint32_t crc)
         {
             sSlots[id] = true;
@@ -259,12 +276,14 @@ namespace AudioStorageService
             sSlotInfo[id].dataOffset = info.dataOffset;
             sSlotInfo[id].dataSize = info.dataSize;
             sSlotInfo[id].crc32 = crc;
+            refreshMappedSlotFault();
         }
 
         void invalidateSlot(uint8_t id)
         {
             sSlots[id] = false;
             sSlotInfo[id] = {};
+            refreshMappedSlotFault();
         }
 
         uint32_t slotsFileCrc(const SlotsFile &file)
@@ -481,6 +500,7 @@ namespace AudioStorageService
         sStopEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Stop), std::memory_order_relaxed);
         sAlarmEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Alarm), std::memory_order_relaxed);
         sOverloadEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Overload), std::memory_order_relaxed);
+        refreshMappedSlotFault();
         LittleFS.setConfig(littlefs_impl::LittleFSConfig(true));
         sLittleFsReady = LittleFS.begin();
         if (!sLittleFsReady) return;
@@ -777,7 +797,7 @@ namespace AudioStorageService
     void requestPlayFromLittleFs(uint8_t id)
     {
         if (id == 0 || id > SLOT_COUNT) return;
-        sPendingPlaybackId.store(id, std::memory_order_release);
+        sPendingPlayback.store(id, std::memory_order_release);
     }
 
     void requestPlayEvent(Settings::AudioEvent event)
@@ -796,19 +816,44 @@ namespace AudioStorageService
             default:
                 return;
         }
-        requestPlayFromLittleFs(slot);
+        if (slot == 0 || slot > SLOT_COUNT) {
+            sPendingFallback.store(static_cast<uint8_t>(event), std::memory_order_release);
+            return;
+        }
+        sPendingPlayback.store(static_cast<uint16_t>(
+            (static_cast<uint16_t>(event) << 8) | slot), std::memory_order_release);
+    }
+
+    void updateFallback()
+    {
+        const uint8_t event = sPendingFallback.exchange(0, std::memory_order_acq_rel);
+        switch (static_cast<Settings::AudioEvent>(event)) {
+            case Settings::AudioEvent::Stop: Sound::liftStopped(); break;
+            case Settings::AudioEvent::Alarm: Sound::alarm(); break;
+            case Settings::AudioEvent::Overload: Sound::overload(); break;
+            default: break;
+        }
+    }
+
+    bool mappedSlotFault()
+    {
+        return sMappedSlotFault.load(std::memory_order_acquire);
     }
 
     void updateCore1()
     {
         if (!sPlaybackActive) {
-            const uint8_t requestedId = sPendingPlaybackId.load(std::memory_order_acquire);
-            if (requestedId != 0) {
-                const PlayResult result = playFromLittleFs(requestedId);
+            const uint16_t request = sPendingPlayback.load(std::memory_order_acquire);
+            if (request != 0) {
+                const PlayResult result = playFromLittleFs(static_cast<uint8_t>(request & 0xFF));
                 if (result != PlayResult::Busy) {
-                    uint8_t expectedId = requestedId;
-                    sPendingPlaybackId.compare_exchange_strong(
-                        expectedId, 0, std::memory_order_acq_rel);
+                    uint16_t expected = request;
+                    const bool consumed = sPendingPlayback.compare_exchange_strong(
+                        expected, 0, std::memory_order_acq_rel);
+                    const uint8_t event = static_cast<uint8_t>(request >> 8);
+                    if (consumed && result != PlayResult::Started && event != 0) {
+                        sPendingFallback.store(event, std::memory_order_release);
+                    }
                 }
             }
         }

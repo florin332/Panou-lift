@@ -61,6 +61,10 @@ namespace AudioStorageService
     void requestPlayEvent(Settings::AudioEvent event);
     void requestPlayFromLittleFs(uint8_t id);
     void updateCore1();
+    // Core 0: reda fallback-ul hardcodat cerut de Core 1 pentru un slot invalid.
+    void updateFallback();
+    // true daca un slot mapat pe un eveniment este invalid (indicator "S !").
+    bool mappedSlotFault();
 
     bool displayRequested();
     void acknowledgeDisplay();

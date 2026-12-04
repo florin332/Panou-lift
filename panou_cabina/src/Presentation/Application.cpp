@@ -113,6 +113,7 @@ namespace Application
         }
 
         PresentationController::pollCore0();
+        AudioStorageService::updateFallback();
         AudioStorageService::update();
         UpdateService::update();
     }
