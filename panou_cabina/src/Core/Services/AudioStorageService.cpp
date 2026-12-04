@@ -8,6 +8,7 @@
 #include <SD.h>
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -34,6 +35,28 @@ namespace AudioStorageService
             uint32_t dataOffset = 0;
             uint32_t dataSize = 0;
         };
+
+        constexpr uint32_t SLOTS_MAGIC = 0x534C5444UL;
+        constexpr uint16_t SLOTS_VERSION = 1;
+        constexpr const char *SLOTS_PATH = "slots.dat";
+        constexpr const char *SLOTS_TEMP_PATH = "slots.tmp";
+
+        struct SlotRecord {
+            uint8_t used;
+            uint8_t reserved[3];
+            uint32_t crc32;
+            char source[32];
+        };
+
+        struct SlotsFile {
+            uint32_t magic;
+            uint16_t version;
+            uint16_t count;
+            SlotRecord records[SLOT_COUNT];
+            uint32_t crc32;
+        };
+
+        SlotsFile sSlotsFile = {};
 
         State sState = State::Idle;
         File sUploadFile;
@@ -244,6 +267,85 @@ namespace AudioStorageService
             sSlotInfo[id] = {};
         }
 
+        uint32_t slotsFileCrc(const SlotsFile &file)
+        {
+            return ~crc32Update(0xFFFFFFFFUL, reinterpret_cast<const uint8_t *>(&file),
+                                offsetof(SlotsFile, crc32));
+        }
+
+        void loadSlotRecords()
+        {
+            sSlotsFile = {};
+            File file = LittleFS.open(SLOTS_PATH, "r");
+            if (!file) return;
+            SlotsFile loaded = {};
+            const bool complete = file.size() == sizeof(loaded) &&
+                file.read(reinterpret_cast<uint8_t *>(&loaded), sizeof(loaded)) ==
+                    static_cast<int>(sizeof(loaded));
+            file.close();
+            if (!complete || loaded.magic != SLOTS_MAGIC || loaded.version != SLOTS_VERSION ||
+                loaded.count != SLOT_COUNT || slotsFileCrc(loaded) != loaded.crc32) {
+                return;
+            }
+            for (SlotRecord &record : loaded.records) {
+                if (record.used != 1 || record.source[sizeof(record.source) - 1] != '\0') {
+                    record = {};
+                }
+            }
+            sSlotsFile = loaded;
+        }
+
+        // Scriere in fisier temporar + rename (atomic in LittleFS).
+        bool saveSlotRecords()
+        {
+            sSlotsFile.magic = SLOTS_MAGIC;
+            sSlotsFile.version = SLOTS_VERSION;
+            sSlotsFile.count = SLOT_COUNT;
+            sSlotsFile.crc32 = slotsFileCrc(sSlotsFile);
+
+            File file = LittleFS.open(SLOTS_TEMP_PATH, "w");
+            if (!file) {
+                snprintf(sError, sizeof(sError), "LittleFS nu poate crea %s", SLOTS_TEMP_PATH);
+                return false;
+            }
+            const size_t written = file.write(reinterpret_cast<const uint8_t *>(&sSlotsFile),
+                                              sizeof(sSlotsFile));
+            file.flush();
+            file.close();
+            if (written != sizeof(sSlotsFile)) {
+                LittleFS.remove(SLOTS_TEMP_PATH);
+                snprintf(sError, sizeof(sError), "Scriere %s incompleta", SLOTS_TEMP_PATH);
+                return false;
+            }
+            if (!LittleFS.rename(SLOTS_TEMP_PATH, SLOTS_PATH)) {
+                snprintf(sError, sizeof(sError), "Nu se poate confirma %s", SLOTS_PATH);
+                return false;
+            }
+            return true;
+        }
+
+        bool clearSlotRecord(uint8_t id)
+        {
+            SlotRecord &record = sSlotsFile.records[id - 1];
+            if (record.used == 0) return true;
+            record = {};
+            return saveSlotRecords();
+        }
+
+        bool storeSlotRecord(uint8_t id, uint32_t crc, const char *sdPath)
+        {
+            const char *source = sdPath[0] == '/' ? sdPath + 1 : sdPath;
+            SlotRecord &record = sSlotsFile.records[id - 1];
+            if (record.used == 1 && record.crc32 == crc && strcmp(record.source, source) == 0) {
+                return true;
+            }
+            record = {};
+            record.used = 1;
+            record.crc32 = crc;
+            snprintf(record.source, sizeof(record.source), "%s", source);
+            return saveSlotRecords();
+        }
+
         bool copySdFileToLittleFs(const char *sdPath, uint8_t id, uint32_t sourceCrc,
                                   const WavInfo &sourceInfo)
         {
@@ -257,12 +359,17 @@ namespace AudioStorageService
                 const bool existingValid = validWavAndCrc(existing, existingCrc, existingInfo);
                 existing.close();
                 if (existingValid && existingCrc == sourceCrc) {
+                    if (!storeSlotRecord(id, sourceCrc, sdPath)) {
+                        invalidateSlot(id);
+                        return false;
+                    }
                     setSlot(id, existingInfo, existingCrc);
                     return true;
                 }
             }
 
             invalidateSlot(id);
+            if (!clearSlotRecord(id)) return false;
             if (LittleFS.exists(flashPath) && !LittleFS.remove(flashPath)) {
                 snprintf(sError, sizeof(sError), "LittleFS nu poate sterge %s", flashPath);
                 return false;
@@ -328,6 +435,7 @@ namespace AudioStorageService
                 snprintf(sError, sizeof(sError), "Dimensiune WAV diferita dupa copiere");
                 return false;
             }
+            if (!storeSlotRecord(id, copiedCrc, sdPath)) return false;
             setSlot(id, copiedInfo, copiedCrc);
             return true;
         }
@@ -382,15 +490,19 @@ namespace AudioStorageService
             snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
             if (LittleFS.exists(path)) LittleFS.remove(path);
         }
+        if (LittleFS.exists(SLOTS_TEMP_PATH)) LittleFS.remove(SLOTS_TEMP_PATH);
+        loadSlotRecords();
 
         for (uint8_t id = 1; id <= SLOT_COUNT; id++) {
+            const SlotRecord &record = sSlotsFile.records[id - 1];
+            if (record.used != 1) continue;
             char path[12];
             snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
             File file = LittleFS.open(path, "r");
             if (!file) continue;
             WavInfo info;
             uint32_t crc = 0;
-            if (validWavAndCrc(file, crc, info)) setSlot(id, info, crc);
+            if (validWavAndCrc(file, crc, info) && crc == record.crc32) setSlot(id, info, crc);
             file.close();
         }
     }

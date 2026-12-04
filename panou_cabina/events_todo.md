@@ -50,8 +50,9 @@ Ambele operații se fac numai după înghețarea LCD-ului și confirmarea că ra
 ### Pași sloturi
 
 S1. **10 sloturi:** `SLOT_COUNT = 10` în firmware, comenzi și web; ștergerea `11.wav`–`31.wav` la boot. ID-urile SD rămân `01`–`31`.
-  - **Stare:** implementat. Temporar, uploadul încă copiază automat în slotul egal cu ID-ul pentru ID `01`–`10`; copierea automată se elimină la S4. Așteaptă testul fizic.
+  - **Stare:** implementat. Temporar, uploadul încă copiază automat în slotul egal cu ID-ul pentru ID `01`–`10`; copierea automată se elimină la S4. Test fizic trecut.
 S2. **`slots.dat` + verificare la boot** față de CRC-ul de referință; sloturile fără intrare devin invalide.
+  - **Stare:** implementat — `slots.dat` (magic, versiune, 10 înregistrări `used/crc32/source[32]`, CRC32 propriu), scriere atomică prin `slots.tmp` + rename. Înregistrarea se șterge înaintea suprascrierii slotului și se scrie după read-back reușit. Test fizic trecut.
 S3. **Lanțul de fallback la eveniment** (slot → SD după numele din `slots.dat` → hardcodat → liniște); cererea de redare păstrează evenimentul, iar fallback-ul hardcodat este cerut de pe Core 1 către Core 0. Indicatorul „S !” pe LCD.
 S4. **Manifest `/SOUNDS.CRC` + upload strict în 2 pași:** uploadul scrie numai pe SD și actualizează manifestul; endpoint și interfață „Încarcă în slot” (fișier SD → slot ales, Service Mode); starea sloturilor în web.
 S5. **Verificarea incrementală la Liber → Ocupat** pe Core 1, numai pentru sloturile mapate.
