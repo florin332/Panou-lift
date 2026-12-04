@@ -459,7 +459,7 @@ namespace AudioStorageService
             return true;
         }
 
-        bool syncUploadedFile(uint8_t id, uint32_t crc, const WavInfo &info)
+        bool ensureLittleFs()
         {
             if (!sLittleFsReady) {
                 LittleFS.setConfig(littlefs_impl::LittleFSConfig(true));
@@ -469,7 +469,120 @@ namespace AudioStorageService
                     return false;
                 }
             }
-            return copySdFileToLittleFs(sFinalSdPath, id, crc, info);
+            return true;
+        }
+
+        constexpr const char *MANIFEST_PATH = "/SOUNDS.CRC";
+        constexpr const char *MANIFEST_TEMP_PATH = "/SOUNDS.TMP";
+        // 31 linii x 41 caractere incap cu rezerva.
+        char sManifest[2048] = {};
+
+        bool parseHex32(const char *text, uint32_t &value)
+        {
+            value = 0;
+            for (uint8_t index = 0; index < 8; index++) {
+                const char c = text[index];
+                uint8_t digit;
+                if (c >= '0' && c <= '9') digit = static_cast<uint8_t>(c - '0');
+                else if (c >= 'a' && c <= 'f') digit = static_cast<uint8_t>(c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F') digit = static_cast<uint8_t>(c - 'A' + 10);
+                else return false;
+                value = (value << 4) | digit;
+            }
+            return true;
+        }
+
+        // Necesita acces exclusiv SD. Returneaza false doar la eroare de citire.
+        bool readManifest()
+        {
+            sManifest[0] = '\0';
+            if (!SD.exists(MANIFEST_PATH) && SD.exists(MANIFEST_TEMP_PATH)) {
+                SD.rename(MANIFEST_TEMP_PATH, MANIFEST_PATH);
+            }
+            File file = SD.open(MANIFEST_PATH, FILE_READ);
+            if (!file) return true;
+            const size_t size = file.size();
+            if (size >= sizeof(sManifest)) {
+                file.close();
+                return false;
+            }
+            const int bytesRead = file.read(reinterpret_cast<uint8_t *>(sManifest), size);
+            file.close();
+            if (bytesRead != static_cast<int>(size)) return false;
+            sManifest[size] = '\0';
+            return true;
+        }
+
+        // Itereaza liniile valide "crc32hex nume"; callback-ul returneaza false pentru oprire.
+        template <typename Callback>
+        void forEachManifestLine(Callback callback)
+        {
+            const char *cursor = sManifest;
+            while (*cursor != '\0') {
+                const char *end = strchr(cursor, '\n');
+                const size_t length = end != nullptr ? static_cast<size_t>(end - cursor) : strlen(cursor);
+                char line[48];
+                if (length < sizeof(line)) {
+                    memcpy(line, cursor, length);
+                    line[length] = '\0';
+                    if (length > 0 && line[length - 1] == '\r') line[length - 1] = '\0';
+                    uint32_t crc = 0;
+                    uint8_t id = 0;
+                    if (strlen(line) > 9 && line[8] == ' ' && parseHex32(line, crc) &&
+                        parseAudioFilename(line + 9, id)) {
+                        if (!callback(line + 9, crc)) return;
+                    }
+                }
+                if (end == nullptr) break;
+                cursor = end + 1;
+            }
+        }
+
+        bool lookupManifest(const char *name, uint32_t &crc)
+        {
+            if (!readManifest()) return false;
+            bool found = false;
+            forEachManifestLine([&](const char *entry, uint32_t entryCrc) {
+                if (strcmp(entry, name) != 0) return true;
+                crc = entryCrc;
+                found = true;
+                return false;
+            });
+            return found;
+        }
+
+        // Inlocuieste toate intrarile cu acelasi ID (un singur fisier per ID pe SD).
+        bool writeManifestEntry(const char *name, uint32_t crc)
+        {
+            if (!readManifest()) return false;
+            SD.remove(MANIFEST_TEMP_PATH);
+            File out = SD.open(MANIFEST_TEMP_PATH, FILE_WRITE);
+            if (!out) return false;
+            bool ok = true;
+            forEachManifestLine([&](const char *entry, uint32_t entryCrc) {
+                if (entry[0] == name[0] && entry[1] == name[1]) return true;
+                char line[48];
+                const int length = snprintf(line, sizeof(line), "%08lx %s\n",
+                                            static_cast<unsigned long>(entryCrc), entry);
+                ok = out.write(reinterpret_cast<const uint8_t *>(line), static_cast<size_t>(length)) ==
+                     static_cast<size_t>(length);
+                return ok;
+            });
+            char line[48];
+            const int length = snprintf(line, sizeof(line), "%08lx %s\n",
+                                        static_cast<unsigned long>(crc), name);
+            if (ok) {
+                ok = out.write(reinterpret_cast<const uint8_t *>(line), static_cast<size_t>(length)) ==
+                     static_cast<size_t>(length);
+            }
+            out.flush();
+            out.close();
+            if (!ok) {
+                SD.remove(MANIFEST_TEMP_PATH);
+                return false;
+            }
+            if (SD.exists(MANIFEST_PATH) && !SD.remove(MANIFEST_PATH)) return false;
+            return SD.rename(MANIFEST_TEMP_PATH, MANIFEST_PATH);
         }
 
         void finish(State finalState, const char *error)
@@ -492,6 +605,76 @@ namespace AudioStorageService
             if (sUploadFile) sUploadFile.close();
             if (sSdExclusive && sTempPath[0] != '\0') SD.remove(sTempPath);
             finish(State::Failed, error);
+        }
+
+        bool operationBusy()
+        {
+            return sState != State::Idle && sState != State::Complete && sState != State::Failed;
+        }
+
+        const char *operationError(const char *message)
+        {
+            snprintf(sError, sizeof(sError), "%s", message);
+            return sError;
+        }
+
+        void endSlotOperation()
+        {
+            if (sSdExclusive) {
+                SDCard::releaseExclusive();
+                sSdExclusive = false;
+            }
+            Sound::setInhibited(false);
+            sUploadActive.store(false, std::memory_order_release);
+            sDisplayRequested.store(false, std::memory_order_release);
+            sDisplayAck.store(false, std::memory_order_relaxed);
+        }
+
+        // Operatie sincrona pe Core 0: audio inhibat, display inghetat, optional SD exclusiv.
+        const char *beginSlotOperation(bool needSd)
+        {
+            if (operationBusy()) return operationError("Alta operatiune audio este in curs");
+            sError[0] = '\0';
+            if (needSd && !SDCard::isReady()) return operationError("Card SD indisponibil");
+            if (needSd && SDCard::isExclusiveRequested()) {
+                return operationError("Card SD ocupat de alta operatiune");
+            }
+            Sound::setInhibited(true);
+            if (Sound::isPlaying()) {
+                Sound::setInhibited(false);
+                return operationError("Redare audio in curs; reincercati");
+            }
+            sUploadActive.store(true, std::memory_order_release);
+            sDisplayAck.store(false, std::memory_order_relaxed);
+            sDisplayRequested.store(true, std::memory_order_release);
+            const uint32_t startedAt = millis();
+            while (!sDisplayAck.load(std::memory_order_acquire)) {
+                if (millis() - startedAt > 2000) {
+                    endSlotOperation();
+                    return operationError("Display-ul nu a confirmat inghetarea");
+                }
+                delay(1);
+            }
+            if (needSd) {
+                if (!SDCard::acquireExclusive(1000)) {
+                    endSlotOperation();
+                    return operationError("Card SD ocupat");
+                }
+                sSdExclusive = true;
+            }
+            return nullptr;
+        }
+
+        void appendSafeName(char *out, size_t capacity, const char *name)
+        {
+            size_t length = 0;
+            for (const char *cursor = name; *cursor != '\0' && length + 1 < capacity; ++cursor) {
+                const char c = *cursor;
+                const bool safe = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                                  c == '_' || c == '-' || c == '.';
+                out[length++] = safe ? c : '?';
+            }
+            out[length] = '\0';
         }
     }
 
@@ -641,17 +824,9 @@ namespace AudioStorageService
             return false;
         }
 
-        // Copierea automata dupa prefix ramane temporar, pana la "Incarca in slot".
-        if (id > SLOT_COUNT) {
-            finish(State::Complete, nullptr);
-            return true;
-        }
         sState = State::Copying;
-        if (!syncUploadedFile(id, sourceCrc, sourceInfo)) {
-            if (sError[0] == '\0') {
-                snprintf(sError, sizeof(sError), "Copiere LittleFS sau verificare CRC esuata");
-            }
-            fail(nullptr);
+        if (!writeManifestEntry(sFileName, sourceCrc)) {
+            fail("WAV salvat, dar manifestul SOUNDS.CRC nu s-a actualizat");
             return false;
         }
         finish(State::Complete, nullptr);
@@ -662,6 +837,83 @@ namespace AudioStorageService
     {
         if (sState == State::Idle || sState == State::Complete || sState == State::Failed) return;
         fail("Upload WAV intrerupt");
+    }
+
+    const char *loadSlotFromSd(uint8_t slot, const char *fileName)
+    {
+        uint8_t fileId = 0;
+        if (slot == 0 || slot > SLOT_COUNT) return operationError("Slot invalid");
+        if (fileName == nullptr || !parseAudioFilename(fileName, fileId)) {
+            return operationError("Nume fisier invalid");
+        }
+        if (const char *error = beginSlotOperation(true)) return error;
+
+        char path[40];
+        snprintf(path, sizeof(path), "/%s", fileName);
+        File source = SD.open(path, FILE_READ);
+        if (!source) {
+            endSlotOperation();
+            return operationError("Fisierul nu exista pe SD");
+        }
+        WavInfo info;
+        uint32_t crc = 0;
+        const bool valid = validWavAndCrc(source, crc, info);
+        source.close();
+        uint32_t reference = 0;
+        const char *error = nullptr;
+        if (!valid) {
+            error = "WAV invalid pe SD";
+        } else if (!lookupManifest(fileName, reference)) {
+            error = "Fara CRC de referinta; reincarcati fisierul din web";
+        } else if (reference != crc) {
+            error = "CRC diferit de manifest; fisier corupt pe SD";
+        } else if (!ensureLittleFs() || !copySdFileToLittleFs(path, slot, crc, info)) {
+            if (sError[0] == '\0') snprintf(sError, sizeof(sError), "Copiere in slot esuata");
+            endSlotOperation();
+            return sError;
+        }
+        endSlotOperation();
+        return error != nullptr ? operationError(error) : nullptr;
+    }
+
+    const char *clearSlot(uint8_t slot)
+    {
+        if (slot == 0 || slot > SLOT_COUNT) return operationError("Slot invalid");
+        if (const char *error = beginSlotOperation(false)) return error;
+        if (!ensureLittleFs()) {
+            endSlotOperation();
+            return sError;
+        }
+        invalidateSlot(slot);
+        if (!clearSlotRecord(slot)) {
+            endSlotOperation();
+            return sError;
+        }
+        char path[12];
+        snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(slot));
+        const bool removed = !LittleFS.exists(path) || LittleFS.remove(path);
+        endSlotOperation();
+        return removed ? nullptr : operationError("Fisierul slotului nu poate fi sters");
+    }
+
+    size_t slotsJson(char *out, size_t capacity)
+    {
+        size_t used = static_cast<size_t>(snprintf(out, capacity,
+            "{\"mapped\":{\"stop\":%u,\"alarm\":%u,\"overload\":%u},\"slots\":[",
+            static_cast<unsigned>(sStopEventSlot.load(std::memory_order_relaxed)),
+            static_cast<unsigned>(sAlarmEventSlot.load(std::memory_order_relaxed)),
+            static_cast<unsigned>(sOverloadEventSlot.load(std::memory_order_relaxed))));
+        for (uint8_t id = 1; id <= SLOT_COUNT && used < capacity; id++) {
+            const SlotRecord &record = sSlotsFile.records[id - 1];
+            char source[32];
+            appendSafeName(source, sizeof(source), record.used == 1 ? record.source : "");
+            used += static_cast<size_t>(snprintf(out + used, capacity - used,
+                "%s{\"id\":%u,\"valid\":%s,\"source\":\"%s\",\"crc\":\"%08lx\"}",
+                id == 1 ? "" : ",", static_cast<unsigned>(id), sSlots[id] ? "true" : "false",
+                source, static_cast<unsigned long>(record.used == 1 ? record.crc32 : 0)));
+        }
+        if (used < capacity) used += static_cast<size_t>(snprintf(out + used, capacity - used, "]}"));
+        return used < capacity ? used : 0;
     }
 
     void getStatus(Status &out)

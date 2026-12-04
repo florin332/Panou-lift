@@ -421,6 +421,8 @@ button:disabled {
 .sd-files th, .sd-files td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .sd-files th { color: var(--muted); font-weight: 600; }
 .sd-files td:last-child, .sd-files th:last-child { text-align: right; }
+.sd-files tr.slot-fault td { color: #d4a000; font-weight: 600; }
+.sd-files select { margin-right: 6px; }
 #web-login-button:hover:not(:disabled), #save-network:hover:not(:disabled) {
   opacity: 0.9;
 }

@@ -439,6 +439,75 @@ namespace
         sendText(202, "Accepted", "Redare ceruta");
     }
 
+    bool parseSlotId(const char *text, uint8_t &slot)
+    {
+        if (text[0] < '0' || text[0] > '9' || text[1] < '0' || text[1] > '9') return false;
+        slot = static_cast<uint8_t>((text[0] - '0') * 10 + (text[1] - '0'));
+        return slot >= 1 && slot <= AudioStorageService::SLOT_COUNT;
+    }
+
+    void handleAudioSlots()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        if (strcmp(sRequest.body, "LIST") != 0) {
+            sendText(400, "Bad Request", "Corp de cerere neasteptat");
+            return;
+        }
+        static char json[1024];
+        const size_t length = AudioStorageService::slotsJson(json, sizeof(json));
+        if (length == 0) {
+            sendText(500, "Internal Server Error", "Raspuns prea lung");
+            return;
+        }
+        sendResponse(200, "OK", "application/json; charset=utf-8", json, length, true);
+    }
+
+    bool requireAudioServiceMode()
+    {
+        if (ServiceMenu::isInServiceMode()) return true;
+        sendText(403, "Forbidden", "Intrati in Service Mode pentru modificarea sloturilor");
+        return false;
+    }
+
+    // Corp: "NN nume.wav" (slot destinatie + fisier de pe SD).
+    void handleAudioToSlot()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        if (!requireAudioServiceMode()) return;
+        uint8_t slot = 0;
+        if (sRequest.bodyLength < 4 || !parseSlotId(sRequest.body, slot) || sRequest.body[2] != ' ') {
+            sendText(400, "Bad Request", "Corp asteptat: NN nume.wav");
+            return;
+        }
+        const char *error = AudioStorageService::loadSlotFromSd(slot, sRequest.body + 3);
+        if (error != nullptr) {
+            sendText(409, "Conflict", error);
+            return;
+        }
+        sendText(200, "OK", "Slot incarcat si verificat");
+    }
+
+    // Corp: "NN".
+    void handleAudioClearSlot()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        if (!requireAudioServiceMode()) return;
+        uint8_t slot = 0;
+        if (sRequest.bodyLength != 2 || !parseSlotId(sRequest.body, slot)) {
+            sendText(400, "Bad Request", "Slot invalid");
+            return;
+        }
+        const char *error = AudioStorageService::clearSlot(slot);
+        if (error != nullptr) {
+            sendText(409, "Conflict", error);
+            return;
+        }
+        sendText(200, "OK", "Slot golit");
+    }
+
     void handleService()
     {
         if (!requireAuth()) return;
@@ -622,6 +691,9 @@ namespace
         { "POST", "/api/audio/display", handleAudioDisplayHold },
         { "POST", "/api/audio/sdlist", handleAudioSdList },
         { "POST", "/api/audio/sdplay", handleAudioSdPlay },
+        { "POST", "/api/audio/slots", handleAudioSlots },
+        { "POST", "/api/audio/toslot", handleAudioToSlot },
+        { "POST", "/api/audio/clearslot", handleAudioClearSlot },
         { "POST", "/api/update/verify", handleUpdateVerify },
         { "POST", "/api/update/apply",  handleUpdateApply },
         { "POST", "/api/update/cancel", handleUpdateCancel },
@@ -772,7 +844,7 @@ namespace
                         : UpdateService::endUpload();
                     if (uploadComplete) {
                         sendText(200, "OK", sRequest.isAudioUpload
-                            ? "WAV verificat si salvat"
+                            ? "WAV verificat si salvat pe SD"
                             : "Upload complet; rulati Verificare");
                     } else {
                         sendText(500, "Internal Server Error", sRequest.isAudioUpload

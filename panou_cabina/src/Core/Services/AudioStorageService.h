@@ -54,6 +54,11 @@ namespace AudioStorageService
     void getStatus(Status &out);
     const char *lastError();
     bool slotInfo(uint8_t id, SlotInfo &out);
+    // Operatii sincrone Core 0 (Service Mode verificat de apelant). nullptr = succes.
+    const char *loadSlotFromSd(uint8_t slot, const char *fileName);
+    const char *clearSlot(uint8_t slot);
+    // JSON cu starea sloturilor si maparea evenimentelor; 0 daca nu incape.
+    size_t slotsJson(char *out, size_t capacity);
     // Listeaza radacina cardului SD ca JSON (Core 0). Returneaza nullptr la
     // succes sau mesajul de eroare.
     const char *listSdFilesJson(char *out, size_t capacity, size_t &length);

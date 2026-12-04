@@ -110,7 +110,7 @@
       <div class="actions">
         <button type="button" id="sound-mgmt-nav" disabled>Gestionare sunete</button>
       </div>
-      <p class="ota-hint">WAV PCM mono, 16 kHz, 16-bit. Panoul verifica CRC32 si formatul inainte de copierea in memoria audio.</p>
+      <p class="ota-hint">WAV PCM mono, 16 kHz, 16-bit. Panoul verifica CRC32 si formatul, apoi salveaza fisierul pe cardul SD. Copierea in slot se face din pagina Gestionare sunete.</p>
       <input type="file" id="audio-file" accept=".wav">
       <div class="progress"><div id="audio-progress"></div></div>
       <div class="actions">
@@ -151,13 +151,22 @@
     <h2>Gestionare sunete</h2>
     <p class="ota-hint">Display-ul panoului este inghetat (UPDATE SOUNDS) pe durata acestei pagini.</p>
     <section class="ota">
+      <h3>Sloturi (memoria interna)</h3>
+      <p class="ota-hint">Incarcarea si golirea sloturilor necesita Service Mode.</p>
+      <p id="slot-list-status"></p>
+      <table class="sd-files">
+        <thead><tr><th>Slot</th><th>Stare</th><th>Sursa</th><th>Eveniment</th><th></th></tr></thead>
+        <tbody id="slot-list-body"></tbody>
+      </table>
+    </section>
+    <section class="ota">
       <h3>Fisiere pe cardul SD</h3>
       <div class="actions">
         <button type="button" id="sd-list-refresh">Reincarca lista</button>
       </div>
       <p id="sd-list-status"></p>
       <table class="sd-files">
-        <thead><tr><th>ID</th><th>Nume</th><th>Dimensiune</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>Nume</th><th>Dimensiune</th><th></th><th>Incarca in slot</th></tr></thead>
         <tbody id="sd-list-body"></tbody>
       </table>
     </section>

@@ -127,6 +127,7 @@ $('sound-mgmt-nav').onclick = async () => {
       return;
     }
     showPage('sounds');
+    loadSlots();
     loadSdList();
   } catch (e) {
     text('result', 'Eroare de conexiune');
@@ -175,6 +176,21 @@ async function loadSdList() {
         playCell.appendChild(play);
       }
       row.appendChild(playCell);
+      const slotCell = document.createElement('td');
+      if (!f.dir && f.id) {
+        const select = document.createElement('select');
+        for (let slot = 1; slot <= 10; slot++) {
+          const option = document.createElement('option');
+          option.value = option.textContent = String(slot).padStart(2, '0');
+          select.appendChild(option);
+        }
+        const load = document.createElement('button');
+        load.type = 'button';
+        load.textContent = 'Incarca';
+        load.onclick = () => loadToSlot(select.value, f.name);
+        slotCell.append(select, load);
+      }
+      row.appendChild(slotCell);
       return row;
     }));
     status.textContent = files.length + ' intrari' +
@@ -186,7 +202,88 @@ async function loadSdList() {
   }
 }
 
-$('sd-list-refresh').onclick = loadSdList;
+$('sd-list-refresh').onclick = () => { loadSlots(); loadSdList(); };
+
+async function audioPost(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain', 'Authorization': webAuthorization },
+    body
+  });
+  return { ok: r.ok, status: r.status, text: await r.text() };
+}
+
+async function loadSlots() {
+  const status = $('slot-list-status');
+  status.textContent = 'Se citeste starea sloturilor...';
+  try {
+    const r = await fetch('/api/audio/slots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'Authorization': webAuthorization },
+      body: 'LIST'
+    });
+    if (!r.ok) {
+      status.textContent = 'Eroare ' + r.status + ': ' + (await r.text());
+      return;
+    }
+    const data = await r.json();
+    const events = { stop: 'Oprire', alarm: 'Alarma', overload: 'Suprasarcina' };
+    let faults = 0;
+    $('slot-list-body').replaceChildren(...data.slots.map(s => {
+      const id = String(s.id).padStart(2, '0');
+      const mapped = Object.keys(events).filter(k => data.mapped[k] === s.id).map(k => events[k]);
+      const state = s.valid ? 'Valid' : (s.source ? 'Corupt' : 'Gol');
+      if (!s.valid && mapped.length) faults++;
+      const row = document.createElement('tr');
+      if (!s.valid && mapped.length) row.className = 'slot-fault';
+      [id, state, s.source ? s.source + ' (' + s.crc + ')' : '-', mapped.join(', ') || '-'].forEach(value => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+      const actionCell = document.createElement('td');
+      if (s.valid || s.source) {
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.textContent = 'Goleste';
+        clear.onclick = () => clearSlot(id);
+        actionCell.appendChild(clear);
+      }
+      row.appendChild(actionCell);
+      return row;
+    }));
+    status.textContent = faults
+      ? faults + ' slot(uri) mapate pe evenimente sunt invalide; se foloseste sunetul de avarie'
+      : 'Toate sloturile mapate pe evenimente sunt valide';
+  } catch (e) {
+    status.textContent = 'Eroare de conexiune';
+  }
+}
+
+async function loadToSlot(slot, name) {
+  if (!window.confirm('Se copiaza ' + name + ' in slotul ' + slot + '. Continutul actual al slotului se pierde. Continuati?')) return;
+  const status = $('slot-list-status');
+  status.textContent = 'Copiere ' + name + ' in slotul ' + slot + '...';
+  try {
+    const r = await audioPost('/api/audio/toslot', slot + ' ' + name);
+    await loadSlots();
+    status.textContent = r.ok ? 'Slot ' + slot + ': ' + r.text : 'Eroare ' + r.status + ': ' + r.text;
+  } catch (e) {
+    status.textContent = 'Eroare de conexiune';
+  }
+}
+
+async function clearSlot(slot) {
+  if (!window.confirm('Se goleste slotul ' + slot + '. Continuati?')) return;
+  const status = $('slot-list-status');
+  try {
+    const r = await audioPost('/api/audio/clearslot', slot);
+    await loadSlots();
+    status.textContent = r.ok ? 'Slot ' + slot + ': ' + r.text : 'Eroare ' + r.status + ': ' + r.text;
+  } catch (e) {
+    status.textContent = 'Eroare de conexiune';
+  }
+}
 
 async function playSdFile(id) {
   const slot = String(id).padStart(2, '0');
@@ -423,7 +520,7 @@ $('audio-upload').onclick = async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     validateWav(bytes.buffer);
     const expectedCrc = crc32(bytes).toString(16).padStart(8, '0');
-    if (!window.confirm('Se va incarca ' + file.name + ', apoi se va copia in memoria audio. Sunetul va fi inhibat temporar. Continuati?')) {
+    if (!window.confirm('Se va incarca ' + file.name + ' pe cardul SD. Sunetul va fi inhibat temporar. Continuati?')) {
       audioUploadBusy = false;
       updateAudioUi();
       return;
@@ -441,7 +538,7 @@ $('audio-upload').onclick = async () => {
       }
     };
     xhr.upload.onload = () => {
-      $('audio-status').textContent = 'Upload receptionat. Validare SD si transfer LittleFS in curs...';
+      $('audio-status').textContent = 'Upload receptionat. Validare pe SD in curs...';
     };
     xhr.onload = () => {
       $('audio-status').textContent = xhr.status === 200
