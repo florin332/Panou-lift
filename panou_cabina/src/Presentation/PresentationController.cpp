@@ -33,6 +33,8 @@ namespace PresentationController
         std::atomic<uint8_t> sResponseHead{0};
         std::atomic<uint8_t> sResponseTail{0};
         std::atomic<bool> sCore1Ready{false};
+        // Core 1 nu atinge ServiceProtocol (critical section) inainte ca Core 0 sa-l initializeze.
+        std::atomic<bool> sCore0Ready{false};
 
         void sendServiceResponse(const char *response) {
             WebUi::captureServiceResponse(response);
@@ -96,10 +98,11 @@ namespace PresentationController
     }
 
     void initCore0() {
-        sCore1Ready.store(false, std::memory_order_relaxed);
+        // sCore1Ready nu se reseteaza aici: Core 1 poate termina initializarea inaintea Core 0.
         Transport::init();
         ServiceProtocol::init();
         ServiceProtocol::setResponseSink(queueOrSendServiceResponse);
+        sCore0Ready.store(true, std::memory_order_release);
     }
 
     void initCore1() {
@@ -119,7 +122,8 @@ namespace PresentationController
     }
 
     void updateCore1() {
-        if (!sCore1Ready.load(std::memory_order_acquire)) return;
+        if (!sCore1Ready.load(std::memory_order_acquire) ||
+            !sCore0Ready.load(std::memory_order_acquire)) return;
         // Cat timp UpdateService detine cardul SD (upload/verificare), SD si
         // display-ul impart SPI0: inghetam randarea ca sa nu corupem
         // tranzactiile SD de pe Core 0. Comenzile queued se consuma dupa.
