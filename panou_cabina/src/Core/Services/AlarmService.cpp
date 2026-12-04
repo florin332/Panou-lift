@@ -11,6 +11,7 @@ namespace AlarmService
         unsigned long lastOverloadSoundMillis = 0;
         bool overloadWasActive = false;
         bool alarmWasActive = false;
+        Occupancy lastOccupancy = Occupancy::Free;
     }
 
     void init() {
@@ -26,6 +27,11 @@ namespace AlarmService
     }
 
     void update(const SharedPanel &state, Direction previousDirection) {
+        if (lastOccupancy == Occupancy::Free && state.lift1.ocp == Occupancy::Busy) {
+            AudioStorageService::requestMappedSlotCheck();
+        }
+        lastOccupancy = state.lift1.ocp;
+
         if (previousDirection != Direction::Idle && state.lift1.sj == Direction::Idle) {
             AudioStorageService::requestPlayEvent(Settings::AudioEvent::Stop);
         }

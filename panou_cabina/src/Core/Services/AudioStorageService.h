@@ -70,6 +70,8 @@ namespace AudioStorageService
     void updateFallback();
     // true daca un slot mapat pe un eveniment este invalid (indicator "S !").
     bool mappedSlotFault();
+    // Core 0, la tranzitia Liber -> Ocupat: reverifica CRC-ul sloturilor mapate pe Core 1.
+    void requestMappedSlotCheck();
 
     bool displayRequested();
     void acknowledgeDisplay();

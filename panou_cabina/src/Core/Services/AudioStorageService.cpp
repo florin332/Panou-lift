@@ -74,6 +74,15 @@ namespace AudioStorageService
         std::atomic<uint16_t> sPendingPlayback{0};
         std::atomic<uint8_t> sPendingFallback{0};
         std::atomic<bool> sMappedSlotFault{false};
+        // Verificarea S5 (numai Core 1).
+        std::atomic<bool> sCheckRequested{false};
+        uint16_t sCheckMask = 0;
+        uint8_t sCheckSlot = 0;
+        File sCheckFile;
+        uint32_t sCheckCrc = 0xFFFFFFFFUL;
+        uint8_t sCheckBuffer[IO_BUFFER_SIZE] = {};
+        // DOAR PENTRU TEST: slotul indicat pica verificarea S5; trebuie sa ramana 0.
+        constexpr uint8_t TEST_FAIL_CHECK_SLOT = 0;
         bool sSdExclusive = false;
         bool sLittleFsReady = false;
         std::atomic<bool> sUploadActive{false};
@@ -363,6 +372,76 @@ namespace AudioStorageService
             record.crc32 = crc;
             snprintf(record.source, sizeof(record.source), "%s", source);
             return saveSlotRecords();
+        }
+
+        void abortSlotCheckFile()
+        {
+            if (sCheckFile) sCheckFile.close();
+            sCheckSlot = 0;
+        }
+
+        void finishSlotCheck(bool ok)
+        {
+            const uint8_t id = sCheckSlot;
+            abortSlotCheckFile();
+            sCheckMask = static_cast<uint16_t>(sCheckMask & ~(1U << id));
+            if (!ok) invalidateSlot(id);
+        }
+
+        // Un bloc per apel; slotul intrerupt de o redare se reia de la inceput.
+        void updateSlotCheck()
+        {
+            if (!sLittleFsReady || sUploadActive.load(std::memory_order_acquire)) {
+                abortSlotCheckFile();
+                return;
+            }
+            if (sCheckRequested.exchange(false, std::memory_order_acq_rel)) {
+                abortSlotCheckFile();
+                sCheckMask = 0;
+                const uint8_t mapped[] = {
+                    sStopEventSlot.load(std::memory_order_relaxed),
+                    sAlarmEventSlot.load(std::memory_order_relaxed),
+                    sOverloadEventSlot.load(std::memory_order_relaxed)
+                };
+                for (uint8_t id : mapped) {
+                    if (id >= 1 && id <= SLOT_COUNT && sSlots[id]) {
+                        sCheckMask = static_cast<uint16_t>(sCheckMask | (1U << id));
+                    }
+                }
+            }
+            if (sPendingPlayback.load(std::memory_order_acquire) != 0) {
+                abortSlotCheckFile();
+                return;
+            }
+            if (sCheckSlot == 0) {
+                if (sCheckMask == 0) return;
+                uint8_t id = 1;
+                while (!(sCheckMask & (1U << id))) id++;
+                sCheckSlot = id;
+                if (!sSlots[id]) {
+                    sCheckMask = static_cast<uint16_t>(sCheckMask & ~(1U << id));
+                    sCheckSlot = 0;
+                    return;
+                }
+                char path[12];
+                snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
+                sCheckCrc = 0xFFFFFFFFUL;
+                sCheckFile = LittleFS.open(path, "r");
+                if (!sCheckFile) finishSlotCheck(false);
+                return;
+            }
+            const int bytesRead = sCheckFile.read(sCheckBuffer, sizeof(sCheckBuffer));
+            if (bytesRead < 0) {
+                finishSlotCheck(false);
+                return;
+            }
+            if (bytesRead > 0) {
+                sCheckCrc = crc32Update(sCheckCrc, sCheckBuffer, static_cast<size_t>(bytesRead));
+                return;
+            }
+            const SlotRecord &record = sSlotsFile.records[sCheckSlot - 1];
+            finishSlotCheck(record.used == 1 && ~sCheckCrc == record.crc32 &&
+                            sCheckSlot != TEST_FAIL_CHECK_SLOT);
         }
 
         bool copySdFileToLittleFs(const char *sdPath, uint8_t id, uint32_t sourceCrc,
@@ -1092,11 +1171,17 @@ namespace AudioStorageService
         return sMappedSlotFault.load(std::memory_order_acquire);
     }
 
+    void requestMappedSlotCheck()
+    {
+        sCheckRequested.store(true, std::memory_order_release);
+    }
+
     void updateCore1()
     {
         if (!sPlaybackActive) {
             const uint16_t request = sPendingPlayback.load(std::memory_order_acquire);
             if (request != 0) {
+                abortSlotCheckFile();
                 const PlayResult result = playFromLittleFs(static_cast<uint8_t>(request & 0xFF));
                 if (result != PlayResult::Busy) {
                     uint16_t expected = request;
@@ -1109,7 +1194,11 @@ namespace AudioStorageService
                 }
             }
         }
-        if (!sPlaybackActive) return;
+        if (!sPlaybackActive) {
+            updateSlotCheck();
+            return;
+        }
+        abortSlotCheckFile();
         if (!Sound::isSdStreamActive()) {
             sPlaybackFile.close();
             sPlaybackActive = false;
@@ -1160,6 +1249,8 @@ namespace AudioStorageService
 
     void acknowledgeDisplay()
     {
+        // Fisierul verificarii se inchide pe Core 1 inainte ca Core 0 sa scrie in LittleFS.
+        abortSlotCheckFile();
         sDisplayAck.store(true, std::memory_order_release);
     }
 
