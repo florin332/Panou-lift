@@ -4,28 +4,30 @@ Acest document descrie implementarea propusă; funcționalitatea de reguli nu es
 
 ## Specificație
 
-- Vor exista 10 reguli configurabile, fiecare asociind un trigger și un slot WAV `01`–`10`.
+- Evenimente fixe, neconfigurabile, declanșate numai hardware (pentru ele se poate schimba doar sunetul din slot):
+  - **Alarmă** → slot `01`: apăsarea butonului (persoană blocată în cabină) are prioritate generală, oprește orice sunet în curs, golește coada și inițiază legătura prin intercom; cât timp alarma este activă, lanțul audio rămâne liber (nu se redă nimic altceva). Condiția de dezactivare se stabilește ulterior.
+  - **Overload** → slot `02`: întrerupe sunetele regulilor și golește coada; nu poate apărea în practică peste alarmă. Repetarea are interval configurabil `0`–`120` secunde, implicit `5`; `0` dezactivează repetarea.
+- Ordinea de prioritate: Alarmă → Overload → Stop pur → alte evenimente.
+- Vor exista 10 reguli configurabile, fiecare asociind triggere și un slot WAV `03`–`10` (sloturile `01`/`02` sunt rezervate Alarmă/Overload).
 - O regulă poate conține cel mult 3 triggere. Fiecare trigger are propriul delay `0`–`120` secunde; `0` înseamnă fără întârziere.
 - Pentru reguli cu mai multe triggere, operatorul AND/OR se selectează explicit; nu există operator implicit.
 - AND memorează fiecare trigger până când toate triggerele și delay-urile lor s-au îndeplinit. Regula se anulează dacă stările/condițiile relevante devin invalide.
 - OR declanșează regula la primul trigger al cărui delay expiră cu condițiile încă valide; redarea are loc o singură dată pentru acea activare.
-- Triggerele duplicate între reguli sunt permise. Dacă mai multe reguli se declanșează împreună, WAV-urile se redau secvențial, în ordinea ID-ului regulii. După redare, regula se rearmează când triggerele implicate revin inactive.
-- Triggere disponibile:
+- Triggerele duplicate între reguli sunt permise. Dacă mai multe reguli se declanșează împreună (în afara Alarmei și Overload), WAV-urile rămân în coadă și se redau secvențial, în ordinea ID-ului regulii. După redare, regula se rearmează când triggerele implicate revin inactive.
+- Triggere disponibile în reguli:
   1. Stop: direcția trece din Up/Down în Idle.
   2. Urcare: direcția trece din Idle în Up.
   3. Coborâre: direcția trece din Idle în Down.
   4. Ocupare: starea trece din Liber în Ocupat.
   5. Eliberare: starea trece din Ocupat în Liber.
   6. Poziție: ascensorul ajunge la etajul configurat `n`.
-  7. Alarmă: apăsarea butonului de alarmă.
-  8. Destinație: destinația trece la `n`.
-  9. Overload: intrarea de suprasarcină devine activă.
+  7. Destinație: destinația trece la `n`.
 - Pentru Poziție și Destinație, `n` este valoarea brută `0`–`17`; `0` este etajul afișat ca `P`. Aceste triggere sunt evenimente la tranziția în valoarea `n`, nu condiții repetate la fiecare ciclu.
-- Valori implicite: regula 1 = Stop / slot 01; regula 2 = Overload / slot 02; regula 3 = Alarmă / slot 03. Regulile 4–10 pornesc dezactivate.
-- Repetarea sunetului Overload are interval configurabil `0`–`120` secunde, implicit `5`; `0` dezactivează repetarea.
+- „Stop pur” = regulă cu un singur trigger Stop; are fallback hardcodat (clipul de oprire).
+- Valori implicite: regula 1 = Stop pur / slot `03`; regulile 2–10 pornesc dezactivate.
 - La migrarea primei porniri cu noul format, ignoră vechea mapare `mb_99` și inițializează valorile implicite de mai sus.
 - În funcționare normală, slotul este verificat după metadatele de integritate; logica evenimentelor nu caută și nu indexează fișiere. Panoul nu depinde de numele WAV din slot, ci de starea valid/invalid.
-- Lanțul de redare la eveniment: slotul LittleFS (dacă ultima verificare a fost OK) → fișierul sursă de pe SD, identificat după numele salvat în `slots.dat` și validat față de manifest → copia de avarie hardcodată (numai Stop, Overload, Alarmă) → liniște, cu eroarea raportată. Pasul SD este provizoriu (vezi nota de la S3b) și poate fi eliminat cu revenire direct la copia hardcodată.
+- Lanțul de redare la eveniment: slotul LittleFS (dacă ultima verificare a fost OK) → fișierul sursă de pe SD, identificat după numele salvat în `slots.dat` și validat față de manifest → copia de avarie hardcodată (numai Alarmă, Overload și Stop pur) → liniște, cu eroarea raportată. Pasul SD este provizoriu (vezi nota de la S3b) și poate fi eliminat cu revenire direct la copia hardcodată.
 - `mb_83 x` identifică fișierul SD după prefixul numeric din nume (`01`–`31`). Redarea `mb_83 nn` este disponibilă numai pe serial USB, în Service Mode; interogarea `mb_83` rămâne și în pagina web de gestionare. `mb_84 nn` redă direct slotul LittleFS `nn` (`01`–`10`) și este liberă (serial + web după autentificare), indiferent de numele original al fișierului asociat.
 - În interfața web, redarea directă este disponibilă după autentificare numai pentru sloturile LittleFS; redarea SD rămâne pe serial, în Service Mode. Etichetele cu numele fișierelor se adaugă ulterior; apăsarea Play nu declanșează indexare.
 
@@ -75,6 +77,7 @@ S6. **Reparare automată** (ulterior).
   - **Test fizic obligatoriu:** build și probă: redare slot din web fără Service Mode, `mb_84` pe serial cu și fără Service Mode, `mb_83 nn` respinsă în afara Service Mode, intrarea în pagina de gestionare îngheață LCD-ul cu „UPDATE SOUNDS”, Back revine la live, iar meniul service, uploadul și redarea evenimentelor nu se blochează. Nu începe pasul 3 până când testul trece.
 3. **Persistența regulilor:** definește formatul pentru 10 reguli, maximum 3 triggere/regulă, operator AND/OR, slot și parametri. Adaugă versiune, CRC, limite și salvare atomică fără coliziuni cu zonele EEPROM existente. Ignoră vechea mapare `mb_99`; inițializează Stop/01, Overload/02, Alarmă/03, iar regulile 4–10 dezactivate.
   - **Stare:** implementat — `EventRules` (`rules.dat` în LittleFS: magic, versiune, dimensiune, CRC32; scriere atomică `rules.tmp` + rename), validare completă (slot 01–10, 1–3 triggere, operator obligatoriu And/Or pentru 2–3 triggere, etaj 0–17 numai la Poziție/Destinație, delay și repetare Overload 0–120 s). Maparea veche din EEPROM (octeții 16–27) eliminată. Până la motorul de la pasul 4, Stop/Alarmă/Overload folosesc slotul primei reguli active care conține triggerul; eveniment fără regulă = fără sunet. Citire JSON: `POST /api/audio/rules` (`LIST`). Hook de test `TEST_RULES_MODE` (trebuie 0). Test fizic trecut.
+  - **Revizie v2:** Alarmă/Overload scoase din reguli (sloturi fixe 01/02, `slotForEvent` le returnează direct), regulile acceptă numai sloturile 03–10 și cele 7 triggere; implicit regula 1 = Stop pur / 03, regulile 2–10 dezactivate; `RULES_VERSION` = 2 (rules.dat v1 → valori implicite). Stop folosește temporar prima regulă activă „Stop pur”. Alarma activă = intrarea ALARM activă + durata sunetului (provizoriu, până la intercom); Stop pur întrerupe sunetul altei reguli (implementare la pasul 4). Test fizic trecut.
   - **Test fizic obligatoriu:** salvează, repornește și verifică toate valorile, inclusiv migrarea, CRC invalid și recuperarea la valorile implicite; verifică LCD-ul și meniul service.
 4. **Motorul de evenimente:** separă detecția tranzițiilor de redare; implementează triggerele, întârzierile fără blocare, AND/OR, anulare, rearmare, duplicate și ordinea de execuție după ID-ul regulii. Redarea folosește sloturile validate fără indexare și lanțul de fallback din secțiunea „Integritatea sloturilor” (pasul S3).
   - **Test fizic obligatoriu:** probează individual toate triggerele și tranzițiile, delay 0 și nenul, condiții anulate, AND/OR, reguli duplicate, coadă și secvențiere; verifică fallback-urile și lipsa blocajelor LCD/Core 1.

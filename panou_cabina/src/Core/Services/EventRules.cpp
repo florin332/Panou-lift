@@ -11,7 +11,8 @@ namespace EventRules
     namespace
     {
         constexpr uint32_t RULES_MAGIC = 0x52554C45UL;  // "RULE"
-        constexpr uint16_t RULES_VERSION = 1;
+        // v2: Alarma/Overload scoase din reguli (sloturi fixe 01/02), regulile folosesc 03-10.
+        constexpr uint16_t RULES_VERSION = 2;
         constexpr const char *RULES_PATH = "rules.dat";
         constexpr const char *RULES_TEMP_PATH = "rules.tmp";
         // DOAR PENTRU TEST pas 3: 1 = scrie o configuratie exemplu, 2 = corupe rules.dat la boot. Trebuie 0.
@@ -47,12 +48,19 @@ namespace EventRules
 
         bool triggerIsValid(const Trigger &trigger)
         {
-            const uint8_t type = static_cast<uint8_t>(trigger.type);
-            if (type < static_cast<uint8_t>(Settings::AudioEvent::Stop) ||
-                type > static_cast<uint8_t>(Settings::AudioEvent::Overload) ||
-                trigger.delaySeconds > MAX_DELAY_SECONDS) {
-                return false;
+            switch (trigger.type) {
+                case Settings::AudioEvent::Stop:
+                case Settings::AudioEvent::Up:
+                case Settings::AudioEvent::Down:
+                case Settings::AudioEvent::Occupied:
+                case Settings::AudioEvent::Released:
+                case Settings::AudioEvent::Position:
+                case Settings::AudioEvent::Destination:
+                    break;
+                default:
+                    return false;
             }
+            if (trigger.delaySeconds > MAX_DELAY_SECONDS) return false;
             const bool hasFloor = trigger.type == Settings::AudioEvent::Position ||
                                   trigger.type == Settings::AudioEvent::Destination;
             return hasFloor ? trigger.param <= MAX_FLOOR : trigger.param == 0;
@@ -60,7 +68,8 @@ namespace EventRules
 
         bool ruleIsValid(const Rule &rule)
         {
-            if (rule.enabled > 1 || rule.slot < 1 || rule.slot > AudioStorageService::SLOT_COUNT ||
+            if (rule.enabled > 1 || rule.slot < FIRST_RULE_SLOT ||
+                rule.slot > AudioStorageService::SLOT_COUNT ||
                 rule.triggerCount < 1 || rule.triggerCount > MAX_TRIGGERS) {
                 return false;
             }
@@ -166,21 +175,13 @@ namespace EventRules
     void defaults(Config &out)
     {
         out = {};
-        const Settings::AudioEvent events[] = {
-            Settings::AudioEvent::Stop, Settings::AudioEvent::Overload, Settings::AudioEvent::Alarm
-        };
-        for (uint8_t index = 0; index < RULE_COUNT; index++) {
-            Rule &rule = out.rules[index];
-            rule.slot = static_cast<uint8_t>(index + 1);
+        for (Rule &rule : out.rules) {
+            rule.slot = FIRST_RULE_SLOT;
             rule.triggerCount = 1;
             rule.op = Operator::None;
-            if (index < 3) {
-                rule.enabled = 1;
-                rule.triggers[0].type = events[index];
-            } else {
-                rule.triggers[0].type = Settings::AudioEvent::Stop;
-            }
+            rule.triggers[0].type = Settings::AudioEvent::Stop;
         }
+        out.rules[0].enabled = 1;
         out.overloadRepeatSeconds = DEFAULT_OVERLOAD_REPEAT_SECONDS;
     }
 
@@ -223,10 +224,13 @@ namespace EventRules
 
     uint8_t slotForEvent(Settings::AudioEvent event)
     {
+        if (event == Settings::AudioEvent::Alarm) return ALARM_SLOT;
+        if (event == Settings::AudioEvent::Overload) return OVERLOAD_SLOT;
+        if (event != Settings::AudioEvent::Stop) return 0;
         for (const Rule &rule : sConfig.rules) {
-            if (rule.enabled != 1) continue;
-            for (uint8_t index = 0; index < rule.triggerCount; index++) {
-                if (rule.triggers[index].type == event) return rule.slot;
+            if (rule.enabled == 1 && rule.triggerCount == 1 &&
+                rule.triggers[0].type == Settings::AudioEvent::Stop) {
+                return rule.slot;
             }
         }
         return 0;
@@ -235,7 +239,8 @@ namespace EventRules
     size_t toJson(char *out, size_t capacity)
     {
         size_t used = static_cast<size_t>(snprintf(out, capacity,
-            "{\"overloadRepeat\":%u,\"rules\":[",
+            "{\"alarmSlot\":%u,\"overloadSlot\":%u,\"overloadRepeat\":%u,\"rules\":[",
+            static_cast<unsigned>(ALARM_SLOT), static_cast<unsigned>(OVERLOAD_SLOT),
             static_cast<unsigned>(sConfig.overloadRepeatSeconds)));
         for (uint8_t index = 0; index < RULE_COUNT && used < capacity; index++) {
             const Rule &rule = sConfig.rules[index];

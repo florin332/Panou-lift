@@ -15,6 +15,10 @@ namespace EventRules
     constexpr uint8_t MAX_DELAY_SECONDS = 120;
     constexpr uint8_t MAX_FLOOR = 17;
     constexpr uint8_t DEFAULT_OVERLOAD_REPEAT_SECONDS = 5;
+    // Evenimente hardware fixe; pentru ele se schimba doar sunetul din slot.
+    constexpr uint8_t ALARM_SLOT = 1;
+    constexpr uint8_t OVERLOAD_SLOT = 2;
+    constexpr uint8_t FIRST_RULE_SLOT = 3;
 
     enum class Operator : uint8_t { None, And, Or };
 
@@ -27,7 +31,7 @@ namespace EventRules
     struct Rule {
         uint8_t enabled;
         Operator op;            // None pentru un singur trigger; And/Or obligatoriu pentru 2-3
-        uint8_t slot;           // 01..10
+        uint8_t slot;           // 03..10 (01/02 rezervate Alarma/Overload)
         uint8_t triggerCount;   // 1..3
         Trigger triggers[MAX_TRIGGERS];
     };
@@ -44,7 +48,7 @@ namespace EventRules
     bool isValid(const Config &candidate);
     // Valideaza si salveaza lotul complet (rules.tmp + rename). false = nimic schimbat.
     bool save(const Config &candidate);
-    // Slotul primei reguli active (dupa ID) care contine evenimentul; 0 daca nu exista.
+    // Alarma/Overload: slot fix. Stop: slotul primei reguli active "Stop pur". Altfel 0.
     uint8_t slotForEvent(Settings::AudioEvent event);
     size_t toJson(char *out, size_t capacity);
 }
