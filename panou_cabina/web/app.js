@@ -98,7 +98,7 @@ function updateAudioUi() {
 
 // Redare directa a sloturilor LittleFS (mb_84), disponibila dupa autentificare.
 const slotPlayGrid = $('slot-play-grid');
-for (let slot = 1; slot <= 31; slot++) {
+for (let slot = 1; slot <= 10; slot++) {
   const id = String(slot).padStart(2, '0');
   const button = document.createElement('button');
   button.type = 'button';

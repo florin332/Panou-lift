@@ -24,25 +24,50 @@ Acest document descrie implementarea propusă; funcționalitatea de reguli nu es
 - Valori implicite: regula 1 = Stop / slot 01; regula 2 = Overload / slot 02; regula 3 = Alarmă / slot 03. Regulile 4–10 pornesc dezactivate.
 - Repetarea sunetului Overload are interval configurabil `0`–`120` secunde, implicit `5`; `0` dezactivează repetarea.
 - La migrarea primei porniri cu noul format, ignoră vechea mapare `mb_99` și inițializează valorile implicite de mai sus.
-- În funcționare normală, slotul este verificat după metadatele de integritate; logica evenimentelor nu caută și nu indexează fișiere. Panoul nu depinde de numele WAV din slot, ci de starea valid/invalid. Pentru slot invalid la Stop, Overload sau Alarmă, redă copia de avarie hardcodată.
-- `mb_83 x` identifică fișierul SD după prefixul numeric din nume. Redarea `mb_83 nn` este disponibilă numai pe serial USB, în Service Mode; interogarea `mb_83` rămâne și în pagina web de gestionare. `mb_84 nn` redă direct slotul LittleFS `nn` și este liberă (serial + web după autentificare), indiferent de numele original al fișierului asociat.
+- În funcționare normală, slotul este verificat după metadatele de integritate; logica evenimentelor nu caută și nu indexează fișiere. Panoul nu depinde de numele WAV din slot, ci de starea valid/invalid.
+- Lanțul de redare la eveniment: slotul LittleFS (dacă ultima verificare a fost OK) → fișierul sursă de pe SD, identificat după numele salvat în `slots.dat` și validat față de manifest → copia de avarie hardcodată (numai Stop, Overload, Alarmă) → liniște, cu eroarea raportată.
+- `mb_83 x` identifică fișierul SD după prefixul numeric din nume (`01`–`31`). Redarea `mb_83 nn` este disponibilă numai pe serial USB, în Service Mode; interogarea `mb_83` rămâne și în pagina web de gestionare. `mb_84 nn` redă direct slotul LittleFS `nn` (`01`–`10`) și este liberă (serial + web după autentificare), indiferent de numele original al fișierului asociat.
 - În interfața web, redarea directă este disponibilă după autentificare numai pentru sloturile LittleFS; redarea SD rămâne pe serial, în Service Mode. Etichetele cu numele fișierelor se adaugă ulterior; apăsarea Play nu declanșează indexare.
 
 ## Procedura Upload WAV
 
-Uploadul rămâne în forma actuală: pas unic PC → SD → validare CRC/format → copiere automată în slotul LittleFS după prefixul numeric din nume (`NN_nume.wav` → slot `NN`), cu display-ul înghețat pe durata operațiunii. Uploadul este accesibil din web și se va muta în pagina de gestionare sunete când aceasta capătă conținut. Indexarea SD se face la boot sau la intrarea în pagina de gestionare, tot cu display înghețat. Orice indexare sau operație de upload se face numai după înghețarea LCD-ului și confirmarea că randarea Core 1 este oprită.
+Cardul SD este montat intern; fișierele ajung pe card numai prin browser. Uploadul se face strict în 2 pași:
+
+1. **Upload PC → SD:** fișierul `NN_nume.wav` (ID `01`–`31`, ASCII lowercase, cifre, `_`, `-`, maximum 31 de caractere) este validat (format + CRC32 calculat în browser) și scris doar pe SD. CRC-ul verificat este trecut de firmware în manifestul `/SOUNDS.CRC` (o linie `crc32hex nume`); liniile duplicatelor de ID șterse se elimină. Nu se atinge niciun slot.
+2. **Încarcă în slot:** din lista fișierelor SD, orice fișier poate fi încărcat în orice slot `01`–`10`, indiferent de ID-ul său de pe SD. Operația se face per fișier, cere autentificare și Service Mode, iar fișierul trebuie să aibă linie în manifest și CRC identic; altfel este refuzat. Slotul vechi este șters înainte de copiere; dacă copierea eșuează, slotul rămâne gol. După copiere se recitește copia din LittleFS și se compară cu CRC-ul de referință, apoi se scrie intrarea slotului în `slots.dat` (CRC de referință + numele fișierului sursă).
+
+Ambele operații se fac numai după înghețarea LCD-ului și confirmarea că randarea Core 1 este oprită. Indexarea SD se face la boot sau la intrarea în pagina de gestionare, tot cu display înghețat. Uploadul se va muta în pagina de gestionare sunete când aceasta capătă conținut.
+
+## Integritatea sloturilor
+
+- Există 10 sloturi LittleFS (`01.wav`–`10.wav`); fișierele `11.wav`–`31.wav` rămase din versiuni vechi se șterg la boot.
+- `slots.dat` (LittleFS) păstrează pentru fiecare slot CRC-ul de referință și numele fișierului sursă de pe SD. Un slot este valid numai dacă CRC-ul calculat coincide cu referința. Sloturile existente fără intrare în `slots.dat` sunt invalide până la reîncărcare.
+- Verificarea se face la boot și la fiecare tranziție Liber → Ocupat, numai pentru sloturile mapate pe evenimente/reguli. Verificarea rulează incremental pe Core 1, pe blocuri, și se suspendă cât timp există o cerere de redare; nu întârzie niciodată un eveniment.
+- Când un slot e găsit corupt, se validează imediat și sursa de pe SD față de manifest; starea slotului devine: OK / corupt cu sursă SD validă / corupt fără sursă.
+- Raportare: pe LCD apare „S !” cu caractere mici, galbene, plasat astfel încât să nu interfereze cu indicațiile ecranului; pagina web detaliază slotul defect.
+- Repararea automată a unui slot corupt din sursa SD se implementează ulterior.
+
+### Pași sloturi
+
+S1. **10 sloturi:** `SLOT_COUNT = 10` în firmware, comenzi și web; ștergerea `11.wav`–`31.wav` la boot. ID-urile SD rămân `01`–`31`.
+  - **Stare:** implementat. Temporar, uploadul încă copiază automat în slotul egal cu ID-ul pentru ID `01`–`10`; copierea automată se elimină la S4. Așteaptă testul fizic.
+S2. **`slots.dat` + verificare la boot** față de CRC-ul de referință; sloturile fără intrare devin invalide.
+S3. **Lanțul de fallback la eveniment** (slot → SD după numele din `slots.dat` → hardcodat → liniște); cererea de redare păstrează evenimentul, iar fallback-ul hardcodat este cerut de pe Core 1 către Core 0. Indicatorul „S !” pe LCD.
+S4. **Manifest `/SOUNDS.CRC` + upload strict în 2 pași:** uploadul scrie numai pe SD și actualizează manifestul; endpoint și interfață „Încarcă în slot” (fișier SD → slot ales, Service Mode); starea sloturilor în web.
+S5. **Verificarea incrementală la Liber → Ocupat** pe Core 1, numai pentru sloturile mapate.
+S6. **Reparare automată** (ulterior).
 
 ## Pași de Implementare
 
 1. **Eliminare `mb_99`:** elimină comanda din parser, tipurile și dispatch-ul `ServiceMenu`, whitelist-ul web și documentația serială; elimină logica de mapare persistentă specifică lui dacă nu mai are alt consumator. Nu schimba încă procedura WAV sau motorul de reguli. Păstrează `mb_83` și `mb_84` ca redări directe.
   - **Stare:** implementat (comanda, handler-ul, whitelist-ul web și setterii de mapare eliminați; enum-ul `AudioEvent` și default-urile Stop/01, Alarmă/02, Overload/03 păstrate). Așteaptă testul fizic.
   - **Test fizic obligatoriu:** build și probă pe panou pentru pornire, meniu service, comenzi seriale/web permise și sunetele existente. Confirmă că `mb_99` este respinsă și că LCD-ul, service menu și redarea nu se blochează. Nu începe pasul 2 până când testul trece.
-2. **Acces redare și pagina de gestionare sunete:** `mb_84 nn` devine liberă (serial + web, fără Service Mode). Redarea de pe SD (`mb_83 nn`) rămâne numai pe serial USB, în Service Mode. Pagina principală web primește butoane simple de redare a sloturilor și butonul „Gestionare sunete”: la apăsare se îngheață întâi display-ul cu mesajul „UPDATE SOUNDS”, apoi se deschide pagina de gestionare; butonul „Back” dezgheață display-ul și revine. Pagina de gestionare este deocamdată oarbă (doar Back); ulterior va găzdui uploadul WAV, lista fișierelor SD și indexarea la intrarea în pagină. Uploadul rămâne neschimbat (pas unic, copiere automată în slot după prefix).
-  - **Stare:** implementat parțial — `mb_84` liberă peste tot, `mb_83 nn` mutată pe serial cu Service Mode, butoane de redare slot 01–31 în web după autentificare, pagina oarbă cu înghețare/dezghețare display. Așteaptă testul fizic.
+2. **Acces redare și pagina de gestionare sunete:** `mb_84 nn` devine liberă (serial + web, fără Service Mode). Redarea de pe SD (`mb_83 nn`) rămâne numai pe serial USB, în Service Mode. Pagina principală web primește butoane simple de redare a sloturilor și butonul „Gestionare sunete”: la apăsare se îngheață întâi display-ul cu mesajul „UPDATE SOUNDS”, apoi se deschide pagina de gestionare; butonul „Back” dezgheață display-ul și revine. Pagina de gestionare este deocamdată oarbă (doar Back); ulterior va găzdui uploadul WAV, lista fișierelor SD, „Încarcă în slot” și indexarea la intrarea în pagină. Uploadul trece la 2 pași conform secțiunii „Pași sloturi”.
+  - **Stare:** implementat parțial — `mb_84` liberă peste tot, `mb_83 nn` mutată pe serial cu Service Mode, butoane de redare slot 01–10 în web după autentificare, pagina oarbă cu înghețare/dezghețare display. Așteaptă testul fizic.
   - **Test fizic obligatoriu:** build și probă: redare slot din web fără Service Mode, `mb_84` pe serial cu și fără Service Mode, `mb_83 nn` respinsă în afara Service Mode, intrarea în pagina de gestionare îngheață LCD-ul cu „UPDATE SOUNDS”, Back revine la live, iar meniul service, uploadul și redarea evenimentelor nu se blochează. Nu începe pasul 3 până când testul trece.
 3. **Persistența regulilor:** definește formatul pentru 10 reguli, maximum 3 triggere/regulă, operator AND/OR, slot și parametri. Adaugă versiune, CRC, limite și salvare atomică fără coliziuni cu zonele EEPROM existente. Ignoră vechea mapare `mb_99`; inițializează Stop/01, Overload/02, Alarmă/03, iar regulile 4–10 dezactivate.
   - **Test fizic obligatoriu:** salvează, repornește și verifică toate valorile, inclusiv migrarea, CRC invalid și recuperarea la valorile implicite; verifică LCD-ul și meniul service.
-4. **Motorul de evenimente:** separă detecția tranzițiilor de redare; implementează triggerele, întârzierile fără blocare, AND/OR, anulare, rearmare, duplicate și ordinea de execuție după ID-ul regulii. Redarea folosește sloturile validate fără indexare. Pentru cele trei sunete principale, folosește fallback-ul hardcodat dacă slotul nu este valid.
+4. **Motorul de evenimente:** separă detecția tranzițiilor de redare; implementează triggerele, întârzierile fără blocare, AND/OR, anulare, rearmare, duplicate și ordinea de execuție după ID-ul regulii. Redarea folosește sloturile validate fără indexare și lanțul de fallback din secțiunea „Integritatea sloturilor” (pasul S3).
   - **Test fizic obligatoriu:** probează individual toate triggerele și tranzițiile, delay 0 și nenul, condiții anulate, AND/OR, reguli duplicate, coadă și secvențiere; verifică fallback-urile și lipsa blocajelor LCD/Core 1.
 5. **Editorul web și sesiunea de configurare:** adaugă editarea celor 10 reguli exclusiv în web. Schimbările rămân temporare până la „Finalizează”; salvează lotul complet numai atunci. La „Setări reguli”, îngheață LCD-ul și afișează „Sound settings in progress” înaintea oricărei indexări/operații FS/SD. Aplică timeout de inactivitate de 2 minute; la expirare abandonează schimbările nesalvate și revine la live.
   - **Test fizic obligatoriu:** verifică autentificarea, intrarea/ieșirea, finalizează, abandon, timeout, refresh/pierderea sesiunii și operațiile de indexare; confirmă că LCD-ul revine corect și nu apar blocaje.
@@ -54,9 +79,10 @@ Uploadul rămâne în forma actuală: pas unic PC → SD → validare CRC/format
 ## Criterii de Acceptare
 
 - Fiecare fază are test fizic trecut înainte să înceapă faza următoare.
-- Uploadul WAV rămâne pas unic, cu copiere automată în slotul după prefixul numeric; redarea nu indexează și nu depinde de numele WAV.
+- Uploadul WAV se face strict în 2 pași: upload PC → SD (cu manifest CRC), apoi „Încarcă în slot” în orice slot `01`–`10`, indiferent de ID-ul de pe SD; redarea nu indexează și nu depinde de numele WAV.
+- Un slot este valid numai cu CRC identic celui de referință din `slots.dat`; slotul corupt se semnalează cu „S !” pe LCD și detaliat în web, iar evenimentul folosește lanțul de fallback.
 - Indexarea SD se face la boot sau la intrarea în pagina de gestionare, iar uploadul și indexarea rulează numai cu LCD-ul înghețat; pagina de gestionare îngheață display-ul cu „UPDATE SOUNDS” la intrare și îl dezgheață la Back.
-- Sloturile LittleFS păstrează integritatea verificată; etichetele cu numele fișierelor se adaugă într-un pas ulterior.
+- Sloturile LittleFS păstrează integritatea verificată; numele fișierului sursă al fiecărui slot provine din `slots.dat`.
 - Regulile și intervalul Overload supraviețuiesc repornirii și sunt validate prin CRC.
 - Nicio regulă nu este aplicată parțial: toate schimbările din sesiunea web se salvează împreună sau sunt abandonate.
 - Configurarea web nu face acces FS/SD în timp ce LCD-ul continuă actualizarea live.

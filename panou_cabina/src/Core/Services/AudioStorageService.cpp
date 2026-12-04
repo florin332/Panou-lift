@@ -55,8 +55,8 @@ namespace AudioStorageService
         uint8_t sPlaybackId = 0;
         uint32_t sPlaybackBytesRemaining = 0;
         int16_t sPlaybackSamples[256] = {};
-        bool sSlots[32] = {};
-        SlotInfo sSlotInfo[32] = {};
+        bool sSlots[SLOT_COUNT + 1] = {};
+        SlotInfo sSlotInfo[SLOT_COUNT + 1] = {};
         std::atomic<bool> sDisplayRequested{false};
         std::atomic<bool> sDisplayAck{false};
         std::atomic<bool> sSoundSettingsHold{false};
@@ -377,7 +377,13 @@ namespace AudioStorageService
         sLittleFsReady = LittleFS.begin();
         if (!sLittleFsReady) return;
 
-        for (uint8_t id = 1; id <= 31; id++) {
+        for (uint8_t id = SLOT_COUNT + 1; id <= 31; id++) {
+            char path[12];
+            snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
+            if (LittleFS.exists(path)) LittleFS.remove(path);
+        }
+
+        for (uint8_t id = 1; id <= SLOT_COUNT; id++) {
             char path[12];
             snprintf(path, sizeof(path), "%02u.wav", static_cast<unsigned>(id));
             File file = LittleFS.open(path, "r");
@@ -503,6 +509,11 @@ namespace AudioStorageService
             return false;
         }
 
+        // Copierea automata dupa prefix ramane temporar, pana la "Incarca in slot".
+        if (id > SLOT_COUNT) {
+            finish(State::Complete, nullptr);
+            return true;
+        }
         sState = State::Copying;
         if (!syncUploadedFile(id, sourceCrc, sourceInfo)) {
             if (sError[0] == '\0') {
@@ -543,7 +554,7 @@ namespace AudioStorageService
 
     bool slotInfo(uint8_t id, SlotInfo &out)
     {
-        if (id == 0 || id > 31 || !sSlots[id]) return false;
+        if (id == 0 || id > SLOT_COUNT || !sSlots[id]) return false;
         out = sSlotInfo[id];
         return true;
     }
@@ -619,7 +630,7 @@ namespace AudioStorageService
     PlayResult playFromLittleFs(uint8_t id)
     {
         if (!sLittleFsReady) return PlayResult::NotReady;
-        if (id == 0 || id > 31 || !sSlots[id] || !sSlotInfo[id].isValid) {
+        if (id == 0 || id > SLOT_COUNT || !sSlots[id] || !sSlotInfo[id].isValid) {
             return PlayResult::NotFound;
         }
         if (sUploadActive.load(std::memory_order_acquire) || sPlaybackActive ||
@@ -653,7 +664,7 @@ namespace AudioStorageService
 
     void requestPlayFromLittleFs(uint8_t id)
     {
-        if (id == 0 || id > 31) return;
+        if (id == 0 || id > SLOT_COUNT) return;
         sPendingPlaybackId.store(id, std::memory_order_release);
     }
 

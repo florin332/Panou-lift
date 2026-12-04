@@ -2,6 +2,7 @@
 // Persistență în zona de flash protejată (EEPROM emulat, ultimul sector).
 
 #include "Settings.h"
+#include "AudioStorageService.h"
 #include "Config.h"
 
 #include <EEPROM.h>
@@ -135,9 +136,9 @@ namespace
     {
         return settings.magic == AUDIO_EVENTS_MAGIC &&
                settings.version == AUDIO_EVENTS_VERSION &&
-               settings.stopSlot >= 1 && settings.stopSlot <= 31 &&
-               settings.alarmSlot >= 1 && settings.alarmSlot <= 31 &&
-               settings.overloadSlot >= 1 && settings.overloadSlot <= 31 &&
+               settings.stopSlot >= 1 && settings.stopSlot <= AudioStorageService::SLOT_COUNT &&
+               settings.alarmSlot >= 1 && settings.alarmSlot <= AudioStorageService::SLOT_COUNT &&
+               settings.overloadSlot >= 1 && settings.overloadSlot <= AudioStorageService::SLOT_COUNT &&
                computeAudioEventsCrc(settings) == settings.crc32;
     }
 

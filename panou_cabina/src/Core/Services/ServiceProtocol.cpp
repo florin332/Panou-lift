@@ -1,8 +1,10 @@
 #include "ServiceProtocol.h"
+#include "AudioStorageService.h"
 #include "ElevatorService.h"
 #include "ConfigurationService.h"
 #include "SystemCounters.h"
 #include "AlarmService.h"
+#include "AudioStorageService.h"
 #include "../../Presentation/ServiceMenu.h"
 #include <cstring>
 #include <cstdio>
@@ -212,7 +214,7 @@ static void parseLine(const char* line) {
             return;
         }
         const uint8_t id = static_cast<uint8_t>((arg[0] - '0') * 10 + (arg[1] - '0'));
-        if (id == 0 || id > 31) {
+        if (id == 0 || id > AudioStorageService::SLOT_COUNT) {
             sendResponse("ERR 08 INVALID_PARAM");
             return;
         }

@@ -8,6 +8,9 @@
 
 namespace AudioStorageService
 {
+    // Sloturi LittleFS 01-10; ID-urile fisierelor de pe SD raman 01-31.
+    constexpr uint8_t SLOT_COUNT = 10;
+
     enum class Phase : uint8_t {
         Idle,
         Waiting,

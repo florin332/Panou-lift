@@ -254,7 +254,7 @@ namespace
             command[6] >= '0' && command[6] <= '9' &&
             command[7] >= '0' && command[7] <= '9') {
             const uint8_t id = static_cast<uint8_t>((command[6] - '0') * 10 + (command[7] - '0'));
-            if (id >= 1 && id <= 31) return true;
+            if (id >= 1 && id <= AudioStorageService::SLOT_COUNT) return true;
         }
         if (strncmp(command, "mb_11 ", 6) == 0 || strncmp(command, "mb_12 ", 6) == 0) return true;
         return false;
@@ -772,7 +772,7 @@ namespace
                         : UpdateService::endUpload();
                     if (uploadComplete) {
                         sendText(200, "OK", sRequest.isAudioUpload
-                            ? "WAV verificat si copiat in LittleFS"
+                            ? "WAV verificat si salvat"
                             : "Upload complet; rulati Verificare");
                     } else {
                         sendText(500, "Internal Server Error", sRequest.isAudioUpload

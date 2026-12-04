@@ -72,7 +72,7 @@ Interogarea `mb_83` este disponibilă oricând, fără Service Mode. Redarea `mb
 
 ## Grup 8 — Audio LittleFS
 
-Comanda `mb_84 nn` redă slotul WAV `nn` (`01`–`31`) din LittleFS prin I2S și este disponibilă fără Service Mode, pe serial și din interfața web după autentificare. Citește numai chunk-ul audio validat și folosește ring-buffer-ul audio; nu citește de pe SD. Răspunde `ACK_84 nn` la pornire.
+Comanda `mb_84 nn` redă slotul WAV `nn` (`01`–`10`) din LittleFS prin I2S și este disponibilă fără Service Mode, pe serial și din interfața web după autentificare. Citește numai chunk-ul audio validat și folosește ring-buffer-ul audio; nu citește de pe SD. Răspunde `ACK_84 nn` la pornire.
 
 ## Erori comune
 
