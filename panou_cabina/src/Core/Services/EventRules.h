@@ -48,8 +48,10 @@ namespace EventRules
     bool isValid(const Config &candidate);
     // Valideaza si salveaza lotul complet (rules.tmp + rename). false = nimic schimbat.
     bool save(const Config &candidate);
-    // Alarma/Overload: slot fix. Stop: slotul primei reguli active "Stop pur". Altfel 0.
-    uint8_t slotForEvent(Settings::AudioEvent event);
+    // Sloturile Alarma/Overload + sloturile regulilor active (bit = slot).
+    uint16_t usedSlotMask();
+    // Regula cu un singur trigger Stop (are fallback hardcodat).
+    bool isPureStop(const Rule &rule);
     size_t toJson(char *out, size_t capacity);
 }
 

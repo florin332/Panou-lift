@@ -71,9 +71,16 @@ namespace AudioStorageService
         uint32_t sExpectedCrc = 0;
         uint32_t sUploadCrc = 0xFFFFFFFFUL;
         uint32_t sStartedAt = 0;
-        // Octetul mic = slot, octetul mare = Settings::AudioEvent (None = fara fallback).
-        std::atomic<uint16_t> sPendingPlayback{0};
-        std::atomic<uint8_t> sPendingFallback{0};
+        // Cerere: bit 0-7 slot, 8-15 eveniment fallback, 16-31 token. PROCESSING = preluata de Core 1.
+        constexpr uint32_t REQUEST_PROCESSING = 0xFFFFFFFFUL;
+        std::atomic<uint32_t> sPendingPlayback{0};
+        // Fallback: bit 0-7 eveniment, 16-31 token.
+        std::atomic<uint32_t> sPendingFallback{0};
+        // Redarile cu token anterior lui sCutoffToken sunt oprite (intrerupere prin prioritate).
+        std::atomic<uint16_t> sCutoffToken{0};
+        std::atomic<uint16_t> sStreamToken{0};
+        uint16_t sNextToken = 1;
+        std::atomic<uint16_t> sMappedMask{0};
         std::atomic<bool> sMappedSlotFault{false};
         // Verificarea S5 (numai Core 1).
         std::atomic<bool> sCheckRequested{false};
@@ -102,9 +109,12 @@ namespace AudioStorageService
         std::atomic<bool> sDisplayRequested{false};
         std::atomic<bool> sDisplayAck{false};
         std::atomic<bool> sSoundSettingsHold{false};
-        std::atomic<uint8_t> sStopEventSlot{1};
-        std::atomic<uint8_t> sAlarmEventSlot{2};
-        std::atomic<uint8_t> sOverloadEventSlot{3};
+
+        bool tokenIsStale(uint16_t token)
+        {
+            return static_cast<int16_t>(static_cast<uint16_t>(
+                token - sCutoffToken.load(std::memory_order_acquire))) < 0;
+        }
 
         uint16_t readLe16(const uint8_t *data)
         {
@@ -273,14 +283,10 @@ namespace AudioStorageService
 
         void refreshMappedSlotFault()
         {
-            const uint8_t mapped[] = {
-                sStopEventSlot.load(std::memory_order_relaxed),
-                sAlarmEventSlot.load(std::memory_order_relaxed),
-                sOverloadEventSlot.load(std::memory_order_relaxed)
-            };
+            const uint16_t mask = sMappedMask.load(std::memory_order_acquire);
             bool fault = false;
-            for (uint8_t id : mapped) {
-                if (id != 0 && (id > SLOT_COUNT || !sSlots[id])) fault = true;
+            for (uint8_t id = 1; id <= SLOT_COUNT; id++) {
+                if ((mask & (1U << id)) && !sSlots[id]) fault = true;
             }
             sMappedSlotFault.store(fault, std::memory_order_release);
         }
@@ -389,16 +395,7 @@ namespace AudioStorageService
 
         uint16_t mappedSlotMask()
         {
-            const uint8_t mapped[] = {
-                sStopEventSlot.load(std::memory_order_relaxed),
-                sAlarmEventSlot.load(std::memory_order_relaxed),
-                sOverloadEventSlot.load(std::memory_order_relaxed)
-            };
-            uint16_t mask = 0;
-            for (uint8_t id : mapped) {
-                if (id >= 1 && id <= SLOT_COUNT) mask = static_cast<uint16_t>(mask | (1U << id));
-            }
-            return mask;
+            return sMappedMask.load(std::memory_order_acquire);
         }
 
         void queueSourceCheck(uint8_t id)
@@ -821,9 +818,7 @@ namespace AudioStorageService
         LittleFS.setConfig(littlefs_impl::LittleFSConfig(true));
         sLittleFsReady = LittleFS.begin();
         EventRules::init(sLittleFsReady);
-        sStopEventSlot.store(EventRules::slotForEvent(Settings::AudioEvent::Stop), std::memory_order_relaxed);
-        sAlarmEventSlot.store(EventRules::slotForEvent(Settings::AudioEvent::Alarm), std::memory_order_relaxed);
-        sOverloadEventSlot.store(EventRules::slotForEvent(Settings::AudioEvent::Overload), std::memory_order_relaxed);
+        sMappedMask.store(EventRules::usedSlotMask(), std::memory_order_release);
         refreshMappedSlotFault();
         if (!sLittleFsReady) return;
 
@@ -1040,22 +1035,33 @@ namespace AudioStorageService
 
     size_t slotsJson(char *out, size_t capacity)
     {
-        size_t used = static_cast<size_t>(snprintf(out, capacity,
-            "{\"mapped\":{\"stop\":%u,\"alarm\":%u,\"overload\":%u},\"slots\":[",
-            static_cast<unsigned>(sStopEventSlot.load(std::memory_order_relaxed)),
-            static_cast<unsigned>(sAlarmEventSlot.load(std::memory_order_relaxed)),
-            static_cast<unsigned>(sOverloadEventSlot.load(std::memory_order_relaxed))));
+        size_t used = static_cast<size_t>(snprintf(out, capacity, "{\"slots\":["));
+        const EventRules::Config &rules = EventRules::config();
         for (uint8_t id = 1; id <= SLOT_COUNT && used < capacity; id++) {
             const SlotRecord &record = sSlotsFile.records[id - 1];
             char source[32];
             appendSafeName(source, sizeof(source), record.used == 1 ? record.source : "");
+            char use[48] = {};
+            if (id == EventRules::ALARM_SLOT) {
+                snprintf(use, sizeof(use), "Alarma");
+            } else if (id == EventRules::OVERLOAD_SLOT) {
+                snprintf(use, sizeof(use), "Suprasarcina");
+            } else {
+                size_t length = 0;
+                for (uint8_t index = 0; index < EventRules::RULE_COUNT; index++) {
+                    const EventRules::Rule &rule = rules.rules[index];
+                    if (rule.enabled != 1 || rule.slot != id || length + 5 >= sizeof(use)) continue;
+                    length += static_cast<size_t>(snprintf(use + length, sizeof(use) - length,
+                        "%sR%u", length == 0 ? "" : " ", static_cast<unsigned>(index + 1)));
+                }
+            }
             static const char *const kSdState[] = { "unknown", "valid", "invalid" };
             const uint8_t sdState = sSdSource[id].load(std::memory_order_acquire);
             used += static_cast<size_t>(snprintf(out + used, capacity - used,
-                "%s{\"id\":%u,\"valid\":%s,\"source\":\"%s\",\"crc\":\"%08lx\",\"sd\":\"%s\"}",
+                "%s{\"id\":%u,\"valid\":%s,\"source\":\"%s\",\"crc\":\"%08lx\",\"sd\":\"%s\",\"use\":\"%s\"}",
                 id == 1 ? "" : ",", static_cast<unsigned>(id), sSlots[id] ? "true" : "false",
                 source, static_cast<unsigned long>(record.used == 1 ? record.crc32 : 0),
-                kSdState[sdState <= 2 ? sdState : 0]));
+                kSdState[sdState <= 2 ? sdState : 0], use));
         }
         if (used < capacity) used += static_cast<size_t>(snprintf(out + used, capacity - used, "]}"));
         return used < capacity ? used : 0;
@@ -1156,7 +1162,7 @@ namespace AudioStorageService
         return nullptr;
     }
 
-    PlayResult playFromLittleFs(uint8_t id)
+    static PlayResult startSlot(uint8_t id)
     {
         if (!sLittleFsReady) return PlayResult::NotReady;
         if (id == 0 || id > SLOT_COUNT || !sSlots[id] || !sSlotInfo[id].isValid) {
@@ -1191,46 +1197,58 @@ namespace AudioStorageService
         return PlayResult::Started;
     }
 
-    void requestPlayFromLittleFs(uint8_t id)
+    PlayResult playFromLittleFs(uint8_t id)
     {
-        if (id == 0 || id > SLOT_COUNT) return;
-        sPendingPlayback.store(id, std::memory_order_release);
+        sStreamToken.store(sCutoffToken.load(std::memory_order_acquire), std::memory_order_release);
+        return startSlot(id);
     }
 
-    void requestPlayEvent(Settings::AudioEvent event)
+    void requestPlay(uint8_t slot, Settings::AudioEvent fallback, bool interrupt)
     {
-        uint8_t slot = 0;
-        switch (event) {
-            case Settings::AudioEvent::Stop:
-                slot = sStopEventSlot.load(std::memory_order_acquire);
-                break;
-            case Settings::AudioEvent::Alarm:
-                slot = sAlarmEventSlot.load(std::memory_order_acquire);
-                break;
-            case Settings::AudioEvent::Overload:
-                slot = sOverloadEventSlot.load(std::memory_order_acquire);
-                break;
-            default:
-                return;
+        const uint16_t token = sNextToken++;
+        if (sNextToken == 0) sNextToken = 1;
+        if (interrupt) {
+            sCutoffToken.store(token, std::memory_order_release);
+            sPendingFallback.store(0, std::memory_order_release);
+            Sound::stop();
         }
-        // Eveniment fara regula activa: fara sunet.
-        if (slot == 0) return;
-        if (slot > SLOT_COUNT) {
-            sPendingFallback.store(static_cast<uint8_t>(event), std::memory_order_release);
+        const uint32_t tokenBits = static_cast<uint32_t>(token) << 16;
+        const uint32_t eventBits = static_cast<uint32_t>(static_cast<uint8_t>(fallback)) << 8;
+        if (slot == 0 || slot > SLOT_COUNT) {
+            if (fallback != Settings::AudioEvent::None) {
+                sPendingFallback.store(tokenBits | static_cast<uint8_t>(fallback), std::memory_order_release);
+            }
             return;
         }
-        sPendingPlayback.store(static_cast<uint16_t>(
-            (static_cast<uint16_t>(event) << 8) | slot), std::memory_order_release);
+        sPendingPlayback.store(tokenBits | eventBits | slot, std::memory_order_release);
     }
 
-    void updateFallback()
+    bool playbackIdle()
     {
-        const uint8_t event = sPendingFallback.exchange(0, std::memory_order_acq_rel);
-        switch (static_cast<Settings::AudioEvent>(event)) {
-            case Settings::AudioEvent::Stop: Sound::liftStopped(); break;
-            case Settings::AudioEvent::Alarm: Sound::alarm(); break;
-            case Settings::AudioEvent::Overload: Sound::overload(); break;
-            default: break;
+        return sPendingPlayback.load(std::memory_order_acquire) == 0 &&
+               sPendingFallback.load(std::memory_order_acquire) == 0 && !Sound::isPlaying();
+    }
+
+    void setMappedSlots(uint16_t mask)
+    {
+        sMappedMask.store(mask, std::memory_order_release);
+        refreshMappedSlotFault();
+    }
+
+    void updateCore0()
+    {
+        const uint32_t fallback = sPendingFallback.exchange(0, std::memory_order_acq_rel);
+        if (fallback != 0 && !tokenIsStale(static_cast<uint16_t>(fallback >> 16))) {
+            switch (static_cast<Settings::AudioEvent>(fallback & 0xFF)) {
+                case Settings::AudioEvent::Stop: Sound::liftStopped(); break;
+                case Settings::AudioEvent::Alarm: Sound::alarm(); break;
+                case Settings::AudioEvent::Overload: Sound::overload(); break;
+                default: break;
+            }
+        }
+        // Un stream pornit de Core 1 dupa o intrerupere se opreste aici (Sound e detinut de Core 0).
+        if (Sound::isSdStreamActive() && tokenIsStale(sStreamToken.load(std::memory_order_acquire))) {
+            Sound::stop();
         }
     }
 
@@ -1259,19 +1277,27 @@ namespace AudioStorageService
     void updateCore1()
     {
         if (!sPlaybackActive) {
-            const uint16_t request = sPendingPlayback.load(std::memory_order_acquire);
-            if (request != 0) {
+            const uint32_t request = sPendingPlayback.load(std::memory_order_acquire);
+            uint32_t expected = request;
+            if (request != 0 && request != REQUEST_PROCESSING &&
+                sPendingPlayback.compare_exchange_strong(expected, REQUEST_PROCESSING,
+                                                         std::memory_order_acq_rel)) {
                 abortSlotCheckFile();
-                const PlayResult result = playFromLittleFs(static_cast<uint8_t>(request & 0xFF));
-                if (result != PlayResult::Busy) {
-                    uint16_t expected = request;
-                    const bool consumed = sPendingPlayback.compare_exchange_strong(
-                        expected, 0, std::memory_order_acq_rel);
-                    const uint8_t event = static_cast<uint8_t>(request >> 8);
-                    if (consumed && result != PlayResult::Started && event != 0 &&
-                        !playSdSource(static_cast<uint8_t>(request & 0xFF))) {
-                        sPendingFallback.store(event, std::memory_order_release);
+                const uint16_t token = static_cast<uint16_t>(request >> 16);
+                const uint8_t slot = static_cast<uint8_t>(request & 0xFF);
+                const uint8_t event = static_cast<uint8_t>((request >> 8) & 0xFF);
+                sStreamToken.store(token, std::memory_order_release);
+                const PlayResult result = startSlot(slot);
+                uint32_t processing = REQUEST_PROCESSING;
+                if (result == PlayResult::Busy) {
+                    sPendingPlayback.compare_exchange_strong(processing, request, std::memory_order_acq_rel);
+                } else {
+                    if (result != PlayResult::Started && !tokenIsStale(token) &&
+                        !playSdSource(slot) && event != 0) {
+                        sPendingFallback.store((static_cast<uint32_t>(token) << 16) | event,
+                                               std::memory_order_release);
                     }
+                    sPendingPlayback.compare_exchange_strong(processing, 0, std::memory_order_acq_rel);
                 }
             }
         }

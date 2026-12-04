@@ -227,17 +227,15 @@ async function loadSlots() {
       return;
     }
     const data = await r.json();
-    const events = { stop: 'Oprire', alarm: 'Alarma', overload: 'Suprasarcina' };
     let faults = 0;
     $('slot-list-body').replaceChildren(...data.slots.map(s => {
       const id = String(s.id).padStart(2, '0');
-      const mapped = Object.keys(events).filter(k => data.mapped[k] === s.id).map(k => events[k]);
       const sdNote = s.sd === 'valid' ? ' (redare de pe SD)' : (s.sd === 'invalid' ? ' (sursa SD invalida)' : '');
       const state = s.valid ? 'Valid' : (s.source ? 'Corupt' + sdNote : 'Gol');
-      if (!s.valid && mapped.length) faults++;
+      if (!s.valid && s.use) faults++;
       const row = document.createElement('tr');
-      if (!s.valid && mapped.length) row.className = 'slot-fault';
-      [id, state, s.source ? s.source + ' (' + s.crc + ')' : '-', mapped.join(', ') || '-'].forEach(value => {
+      if (!s.valid && s.use) row.className = 'slot-fault';
+      [id, state, s.source ? s.source + ' (' + s.crc + ')' : '-', s.use || '-'].forEach(value => {
         const cell = document.createElement('td');
         cell.textContent = value;
         row.appendChild(cell);

@@ -62,12 +62,18 @@ namespace AudioStorageService
     // Listeaza radacina cardului SD ca JSON (Core 0). Returneaza nullptr la
     // succes sau mesajul de eroare.
     const char *listSdFilesJson(char *out, size_t capacity, size_t &length);
+    // Redare manuala (mb_84), numai pe Core 1.
     PlayResult playFromLittleFs(uint8_t id);
-    void requestPlayEvent(Settings::AudioEvent event);
-    void requestPlayFromLittleFs(uint8_t id);
+    // Core 0: cere redarea unui slot; lantul slot -> SD -> fallback hardcodat (fallback None = fara).
+    // interrupt opreste imediat orice redare anterioara.
+    void requestPlay(uint8_t slot, Settings::AudioEvent fallback, bool interrupt);
+    // Core 0: nicio cerere in curs si nimic nu se reda.
+    bool playbackIdle();
+    // Core 0: sloturile folosite de evenimente/reguli (bit = slot), pentru "S !" si verificarea S5.
+    void setMappedSlots(uint16_t mask);
     void updateCore1();
-    // Core 0: reda fallback-ul hardcodat cerut de Core 1 pentru un slot invalid.
-    void updateFallback();
+    // Core 0: reda fallback-ul hardcodat si opreste stream-urile intrerupte.
+    void updateCore0();
     // true daca un slot mapat pe un eveniment este invalid (indicator "S !").
     bool mappedSlotFault();
     // Core 0, la tranzitia Liber -> Ocupat: reverifica CRC-ul sloturilor mapate pe Core 1.

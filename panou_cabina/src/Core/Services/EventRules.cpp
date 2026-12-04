@@ -222,18 +222,18 @@ namespace EventRules
         return true;
     }
 
-    uint8_t slotForEvent(Settings::AudioEvent event)
+    uint16_t usedSlotMask()
     {
-        if (event == Settings::AudioEvent::Alarm) return ALARM_SLOT;
-        if (event == Settings::AudioEvent::Overload) return OVERLOAD_SLOT;
-        if (event != Settings::AudioEvent::Stop) return 0;
+        uint16_t mask = static_cast<uint16_t>((1U << ALARM_SLOT) | (1U << OVERLOAD_SLOT));
         for (const Rule &rule : sConfig.rules) {
-            if (rule.enabled == 1 && rule.triggerCount == 1 &&
-                rule.triggers[0].type == Settings::AudioEvent::Stop) {
-                return rule.slot;
-            }
+            if (rule.enabled == 1) mask = static_cast<uint16_t>(mask | (1U << rule.slot));
         }
-        return 0;
+        return mask;
+    }
+
+    bool isPureStop(const Rule &rule)
+    {
+        return rule.triggerCount == 1 && rule.triggers[0].type == Settings::AudioEvent::Stop;
     }
 
     size_t toJson(char *out, size_t capacity)
