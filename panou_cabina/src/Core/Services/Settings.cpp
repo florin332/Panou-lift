@@ -2,7 +2,6 @@
 // Persistență în zona de flash protejată (EEPROM emulat, ultimul sector).
 
 #include "Settings.h"
-#include "AudioStorageService.h"
 #include "Config.h"
 
 #include <EEPROM.h>
@@ -14,13 +13,10 @@ namespace
     constexpr uint32_t SETTINGS_MAGIC   = 0x4C494654UL;  // "LIFT"
     constexpr uint16_t SETTINGS_VERSION = 1;
     constexpr size_t   EEPROM_SIZE      = 96;
-    constexpr size_t   AUDIO_EVENTS_OFFSET = 16;
+    // Octetii 16..27 (vechea mapare mb_99) raman nefolositi; regulile audio sunt in LittleFS.
     constexpr size_t   NETWORK_OFFSET   = 64;
     constexpr uint32_t NETWORK_MAGIC    = 0x4E455457UL;  // "NETW"
     constexpr uint16_t NETWORK_VERSION  = 1;
-    constexpr uint32_t AUDIO_EVENTS_MAGIC = 0x41554445UL; // "AUDE"
-    // v2: ignora maparea veche setata prin mb_99.
-    constexpr uint8_t  AUDIO_EVENTS_VERSION = 2;
 
     struct PersistedData
     {
@@ -44,27 +40,13 @@ namespace
         uint32_t crc32;
     };
 
-    struct PersistedAudioEvents
-    {
-        uint32_t magic;
-        uint8_t version;
-        uint8_t stopSlot;
-        uint8_t alarmSlot;
-        uint8_t overloadSlot;
-        uint32_t crc32;
-    };
-
     static_assert(sizeof(PersistedData) <= 32, "Settings overlap reset counter storage");
     static_assert(sizeof(PersistedNetworkSettings) == 28, "Network settings EEPROM layout changed");
     static_assert(NETWORK_OFFSET + sizeof(PersistedNetworkSettings) <= EEPROM_SIZE,
                   "Network settings exceed EEPROM storage");
-    static_assert(sizeof(PersistedAudioEvents) == 12, "Audio event settings layout changed");
-    static_assert(AUDIO_EVENTS_OFFSET + sizeof(PersistedAudioEvents) <= 32,
-                  "Audio event settings overlap reset counters");
 
     PersistedData data{};
     PersistedNetworkSettings networkData{};
-    PersistedAudioEvents audioEvents{};
     bool loaded = false;
 
     uint32_t crc32(const uint8_t *bytes, size_t length)
@@ -89,12 +71,6 @@ namespace
     {
         return crc32(reinterpret_cast<const uint8_t *>(&settings),
                      offsetof(PersistedNetworkSettings, crc32));
-    }
-
-    uint32_t computeAudioEventsCrc(const PersistedAudioEvents &settings)
-    {
-        return crc32(reinterpret_cast<const uint8_t *>(&settings),
-                     offsetof(PersistedAudioEvents, crc32));
     }
 
     uint32_t toAddress(const uint8_t address[4])
@@ -133,16 +109,6 @@ namespace
                computeNetworkCrc(settings) == settings.crc32;
     }
 
-    bool audioEventsAreValid(const PersistedAudioEvents &settings)
-    {
-        return settings.magic == AUDIO_EVENTS_MAGIC &&
-               settings.version == AUDIO_EVENTS_VERSION &&
-               settings.stopSlot >= 1 && settings.stopSlot <= AudioStorageService::SLOT_COUNT &&
-               settings.alarmSlot >= 1 && settings.alarmSlot <= AudioStorageService::SLOT_COUNT &&
-               settings.overloadSlot >= 1 && settings.overloadSlot <= AudioStorageService::SLOT_COUNT &&
-               computeAudioEventsCrc(settings) == settings.crc32;
-    }
-
     void loadNetworkDefaults()
     {
         networkData = {};
@@ -158,25 +124,6 @@ namespace
         networkData.reserved = 0;
         networkData.crc32 = computeNetworkCrc(networkData);
         EEPROM.put(NETWORK_OFFSET, networkData);
-        return EEPROM.commit();
-    }
-
-    void loadAudioEventDefaults()
-    {
-        audioEvents = {};
-        audioEvents.magic = AUDIO_EVENTS_MAGIC;
-        audioEvents.version = AUDIO_EVENTS_VERSION;
-        audioEvents.stopSlot = 1;
-        audioEvents.alarmSlot = 2;
-        audioEvents.overloadSlot = 3;
-    }
-
-    bool saveAudioEventSettings()
-    {
-        audioEvents.magic = AUDIO_EVENTS_MAGIC;
-        audioEvents.version = AUDIO_EVENTS_VERSION;
-        audioEvents.crc32 = computeAudioEventsCrc(audioEvents);
-        EEPROM.put(AUDIO_EVENTS_OFFSET, audioEvents);
         return EEPROM.commit();
     }
 
@@ -237,12 +184,6 @@ namespace Settings
             saveNetworkSettings();
         }
 
-        EEPROM.get(AUDIO_EVENTS_OFFSET, audioEvents);
-        if (!audioEventsAreValid(audioEvents)) {
-            loadAudioEventDefaults();
-            saveAudioEventSettings();
-        }
-
         loaded = true;
     }
 
@@ -281,16 +222,6 @@ namespace Settings
 
         data.audioGain = clampGain(gain);
         return save();
-    }
-
-    uint8_t audioEventSlot(AudioEvent event)
-    {
-        switch (event) {
-            case AudioEvent::Stop: return audioEvents.stopSlot;
-            case AudioEvent::Alarm: return audioEvents.alarmSlot;
-            case AudioEvent::Overload: return audioEvents.overloadSlot;
-            default: return 0;
-        }
     }
 
     bool resetDefaults()

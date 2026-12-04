@@ -49,8 +49,6 @@ namespace Settings
     float audioGain();
     bool setAudioGain(float gain);         // clamp + persistă în flash
 
-    uint8_t audioEventSlot(AudioEvent event);
-
     // Scrie explicit în flash starea curentă (setterii o fac deja)
     bool save();
 

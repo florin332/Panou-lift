@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "AudioStorageService.h"
 #include "ConfigurationService.h"
+#include "EventRules.h"
 #include "SDCard.h"
 #include "ServiceMenu.h"
 #include "ServiceProtocol.h"
@@ -463,6 +464,23 @@ namespace
         sendResponse(200, "OK", "application/json; charset=utf-8", json, length, true);
     }
 
+    void handleAudioRules()
+    {
+        if (!requireAuth() || !requireSameOrigin() || !requirePlainTextBody()) return;
+        terminateBody();
+        if (strcmp(sRequest.body, "LIST") != 0) {
+            sendText(400, "Bad Request", "Corp de cerere neasteptat");
+            return;
+        }
+        static char json[2048];
+        const size_t length = EventRules::toJson(json, sizeof(json));
+        if (length == 0) {
+            sendText(500, "Internal Server Error", "Raspuns prea lung");
+            return;
+        }
+        sendResponse(200, "OK", "application/json; charset=utf-8", json, length, true);
+    }
+
     bool requireAudioServiceMode()
     {
         if (ServiceMenu::isInServiceMode()) return true;
@@ -692,6 +710,7 @@ namespace
         { "POST", "/api/audio/sdlist", handleAudioSdList },
         { "POST", "/api/audio/sdplay", handleAudioSdPlay },
         { "POST", "/api/audio/slots", handleAudioSlots },
+        { "POST", "/api/audio/rules", handleAudioRules },
         { "POST", "/api/audio/toslot", handleAudioToSlot },
         { "POST", "/api/audio/clearslot", handleAudioClearSlot },
         { "POST", "/api/update/verify", handleUpdateVerify },

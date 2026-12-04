@@ -1,5 +1,6 @@
 #include "AudioStorageService.h"
 
+#include "EventRules.h"
 #include "SDCard.h"
 #include "Sound.h"
 
@@ -279,7 +280,7 @@ namespace AudioStorageService
             };
             bool fault = false;
             for (uint8_t id : mapped) {
-                if (id == 0 || id > SLOT_COUNT || !sSlots[id]) fault = true;
+                if (id != 0 && (id > SLOT_COUNT || !sSlots[id])) fault = true;
             }
             sMappedSlotFault.store(fault, std::memory_order_release);
         }
@@ -817,12 +818,13 @@ namespace AudioStorageService
 
     void init()
     {
-        sStopEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Stop), std::memory_order_relaxed);
-        sAlarmEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Alarm), std::memory_order_relaxed);
-        sOverloadEventSlot.store(Settings::audioEventSlot(Settings::AudioEvent::Overload), std::memory_order_relaxed);
-        refreshMappedSlotFault();
         LittleFS.setConfig(littlefs_impl::LittleFSConfig(true));
         sLittleFsReady = LittleFS.begin();
+        EventRules::init(sLittleFsReady);
+        sStopEventSlot.store(EventRules::slotForEvent(Settings::AudioEvent::Stop), std::memory_order_relaxed);
+        sAlarmEventSlot.store(EventRules::slotForEvent(Settings::AudioEvent::Alarm), std::memory_order_relaxed);
+        sOverloadEventSlot.store(EventRules::slotForEvent(Settings::AudioEvent::Overload), std::memory_order_relaxed);
+        refreshMappedSlotFault();
         if (!sLittleFsReady) return;
 
         for (uint8_t id = SLOT_COUNT + 1; id <= 31; id++) {
@@ -1211,7 +1213,9 @@ namespace AudioStorageService
             default:
                 return;
         }
-        if (slot == 0 || slot > SLOT_COUNT) {
+        // Eveniment fara regula activa: fara sunet.
+        if (slot == 0) return;
+        if (slot > SLOT_COUNT) {
             sPendingFallback.store(static_cast<uint8_t>(event), std::memory_order_release);
             return;
         }
