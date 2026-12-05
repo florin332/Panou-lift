@@ -65,15 +65,12 @@ uint8_t sMacAddress[] = {
 EthernetServer sEncoderServer(Config::Ethernet::ENCODER_PORT);
 EthernetServer sDeviceServer(Config::Ethernet::DEVICE_PORT);
 EthernetServer sServiceServer(Config::Ethernet::SERVICE_PORT);
-EthernetServer sTxDataServer(Config::Ethernet::TX_DATA_PORT);
 EthernetClient sEncoderClient;
 EthernetClient sDeviceClient;
 EthernetClient sServiceClient;
-EthernetClient sTxDataClient;
 ByteQueue sEncoderRx;
 ByteQueue sDeviceTx;
 ByteQueue sServiceTx;
-ByteQueue sTxDataTx;
 bool sNetworkReady = false;
 uint32_t sLastNetworkAttempt = 0;
 
@@ -85,8 +82,6 @@ struct TxCursor {
 
 TxCursor sDevicePending;
 TxCursor sServicePending;
-TxCursor sTxDataPending;
-uint8_t sLastTxDataState = 0xFF;
 
 void acceptClient(EthernetServer &server, EthernetClient &client) {
     EthernetClient incoming = server.accept();
@@ -101,18 +96,6 @@ void updateEncoderRx() {
         if (value < 0) break;
         const uint8_t byteValue = static_cast<uint8_t>(value);
         if (sEncoderRx.push(&byteValue, 1) == 0) break;
-    }
-}
-
-void updateTxDataInputs() {
-    const uint8_t state = static_cast<uint8_t>(
-        (digitalRead(Pins::Inputs::TX_DATA_BIT0) == LOW ? 1 : 0) |
-        (digitalRead(Pins::Inputs::TX_DATA_BIT1) == LOW ? 2 : 0));
-    if (state == sLastTxDataState) return;
-
-    const uint8_t message[] = {'<', static_cast<uint8_t>('0' + state), '>'};
-    if (sTxDataTx.push(message, sizeof(message)) == sizeof(message)) {
-        sLastTxDataState = state;
     }
 }
 
@@ -156,7 +139,6 @@ public:
         if (data == nullptr) return 0;
         if (channel == Channel::DeviceTx) return sDeviceTx.push(data, length);
         if (channel == Channel::Service) return sServiceTx.push(data, length);
-        if (channel == Channel::TxData) return sTxDataTx.push(data, length);
         return 0;
     }
 
@@ -164,7 +146,7 @@ public:
         if (channel == Channel::EncoderRx) return sEncoderClient && sEncoderClient.connected();
         if (channel == Channel::DeviceTx) return sDeviceClient && sDeviceClient.connected();
         if (channel == Channel::Service) return sServiceClient && sServiceClient.connected();
-        return channel == Channel::TxData && sTxDataClient && sTxDataClient.connected();
+        return false;
     }
 };
 
@@ -175,8 +157,6 @@ W5500Transport sTransport;
 IByteTransport &instance() { return sTransport; }
 
 void init() {
-    pinMode(Pins::Inputs::TX_DATA_BIT0, INPUT_PULLUP);
-    pinMode(Pins::Inputs::TX_DATA_BIT1, INPUT_PULLUP);
     pinMode(Pins::Ethernet::CS, OUTPUT);
     digitalWrite(Pins::Ethernet::CS, HIGH);
     SPI1.setRX(Pins::Ethernet::MISO);
@@ -206,7 +186,6 @@ static void startNetwork() {
     sEncoderServer.begin();
     sDeviceServer.begin();
     sServiceServer.begin();
-    sTxDataServer.begin();
     WebUi::begin();
 }
 
@@ -218,16 +197,12 @@ void poll() {
     acceptClient(sEncoderServer, sEncoderClient);
     acceptClient(sDeviceServer, sDeviceClient);
     acceptClient(sServiceServer, sServiceClient);
-    acceptClient(sTxDataServer, sTxDataClient);
     if (sEncoderClient && !sEncoderClient.connected()) sEncoderClient.stop();
     if (sDeviceClient && !sDeviceClient.connected()) sDeviceClient.stop();
     if (sServiceClient && !sServiceClient.connected()) sServiceClient.stop();
-    if (sTxDataClient && !sTxDataClient.connected()) sTxDataClient.stop();
-    updateTxDataInputs();
     updateEncoderRx();
     flushTx(sDeviceClient, sDeviceTx, sDevicePending);
     flushTx(sServiceClient, sServiceTx, sServicePending);
-    flushTx(sTxDataClient, sTxDataTx, sTxDataPending);
     WebUi::poll();
 }
 

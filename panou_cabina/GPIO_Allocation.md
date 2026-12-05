@@ -66,11 +66,14 @@ RESET si INT raman nealocate pana la confirmarea modulului W5500 ales.
 ## 5. Intrări Digitale (Inputs)
 | Funcție | GPIO | Descriere |
 |---------|------|-----------|
-| TX_DATA_BIT0 | 2 | Intrare TX_DATA, bit 0; pull-up, activă la LOW |
-| TX_DATA_BIT1 | 3 | Intrare TX_DATA, bit 1; pull-up, activă la LOW |
 | RESET | 11 | Intrare cu pull-up; buton normal deschis la GND, 4 apăsări în 2 s pentru reset |
 | ALARM | 7 | Intrare semnal alarmă |
 | OVERLOAD | 6 | Intrare detectare supraîncărcare |
+
+## 5a. Releu difuzor
+| Funcție | GPIO | Descriere |
+|---------|------|-----------|
+| SPEAKER_SELECT | 2 | Comandă releu; LOW comută difuzorul comun către camera OpenIPC |
 
 ---
 
@@ -90,11 +93,11 @@ RESET si INT raman nealocate pana la confirmarea modulului W5500 ales.
 ---
 
 ## Rezumat Pinuri folosite
-- **Total GPIO-uri utilizate:** 20
-- **Pinuri libere (teoretic):** 10 (pe Raspberry Pi Pico care are 30 GPIO în total)
+- **Total GPIO-uri utilizate:** 19
+- **Pinuri libere (teoretic):** 11 (pe Raspberry Pi Pico care are 30 GPIO în total)
 
 ### Pinuri alocate
-2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26
+2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26
 
 ### Pinuri disponibile
-0, 1, 4, 5, 23, 24, 25, 27, 28, 29
+0, 1, 3, 4, 5, 23, 24, 25, 27, 28, 29

@@ -26,7 +26,7 @@ A failed login returns `401` with a short reason that is also shown in the page:
 
 `POST /api/network` accepts `DHCP` or `STATIC <ip> <subnet> <gateway> <dns>`. Static values are validated and saved in a checksummed EEPROM record. The current network session is not interrupted; restart the panel to apply changes. The MAC and existing TCP listener roles/ports remain fixed.
 
-Only one HTTP client is serviced at a time. The web listener shares the W5500 socket pool with TCP ports `2000`, `2004`, `2005`, and `2006`.
+Only one HTTP client is serviced at a time. The web listener shares the W5500 socket pool with TCP ports `2000`, `2004`, and `2005`.
 
 ## Firmware update (OTA via SD)
 

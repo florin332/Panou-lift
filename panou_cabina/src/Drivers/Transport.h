@@ -6,7 +6,7 @@
 
 namespace Transport {
 
-enum class Channel : uint8_t { EncoderRx, DeviceTx, Service, TxData };
+enum class Channel : uint8_t { EncoderRx, DeviceTx, Service };
 
 class IByteTransport {
 public:
