@@ -404,7 +404,6 @@ async function acquirePassengerCooldown(client, context, key, cooldownMs) {
   try {
     return await items(key).update({ data, ifMatch: item.revision, ttl });
   } catch (err) {
-    // Daca item-ul a expirat prin TTL intre fetch() si update(), il recream
     if (err.status === 404 || err.code === 20404) {
       try {
         return await items.create({ key, data, ttl });
@@ -424,8 +423,18 @@ exports.handler = async function(context, event, callback) {
   const fromUri = (event.From || '').toLowerCase();
   const dialStatus = event.DialCallStatus;
   const dialBridged = event.DialBridged;
+  const parentCallStatus = event.CallStatus;
 
-  if (dialBridged === 'true' || dialStatus === 'canceled') {
+  // Oprim escaladarea daca:
+  // 1. Apelul a fost preluat (dialBridged === 'true')
+  // 2. Apelul a fost anulat (dialStatus === 'canceled')
+  // 3. Camera (apelantul) a inchis legatura (parentCallStatus === 'completed' sau 'canceled')
+  if (
+    dialBridged === 'true' ||
+    dialStatus === 'canceled' ||
+    parentCallStatus === 'completed' ||
+    parentCallStatus === 'canceled'
+  ) {
     twiml.hangup();
     return callback(null, twiml);
   }
@@ -469,21 +478,21 @@ exports.handler = async function(context, event, callback) {
     context.TEHNICIAN_2
   ].filter(Boolean);
 
-  if (step === 0) {
-    twiml.play(`${baseUrl}/apelare.mp3`);
-  }
-
   if (step >= tehnicieni.length) {
     twiml.play(`${baseUrl}/ocupat.mp3`);
     twiml.hangup();
     return callback(null, twiml);
   }
 
+  // FARA twiml.play(apelare.mp3) inainte de Dial!
+  // ringTone: 'ro' ofera ton de apel in early media fara a trimite SIP 200 OK prematur.
+  // Camera trece in "state":"confirmed" STRICT cand tehnicianul apasa tasta 1!
   const dial = twiml.dial({
     callerId: context.CALLER_ID,
     timeout: 25,
     timeLimit: 180,
     answerOnBridge: true,
+    ringTone: 'ro',
     action: `/apel-pasager?step=${step + 1}`
   });
 
