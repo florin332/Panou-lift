@@ -79,6 +79,12 @@ namespace Config
         constexpr uint32_t DHCP_RESPONSE_TIMEOUT_MS = 250;
     }
 
+    namespace OpenIPC
+    {
+        constexpr uint8_t CAMERA_IP[4] = {192, 168, 2, 180};
+        constexpr uint16_t HTTP_PORT = 80;
+    }
+
     namespace Web
     {
         constexpr uint16_t PORT = 80;
