@@ -93,74 +93,101 @@ exports.handler = async function(context, event, callback) {
   const twiml = new Twilio.twiml.VoiceResponse();
   const baseUrl = `https://${context.DOMAIN_NAME}`;
 
-  const lift = (event.lift || '').toLowerCase();
-  const tip = event.tip || '';
-  const digits = event.Digits;
+  try {
+    const lift = (event.lift || '').toLowerCase();
+    const tip = event.tip || '';
+    const digits = event.Digits;
 
-  const rawStep = event.step === undefined ? '0' : String(event.step);
-  if (
-    !['lift1', 'lift2', 'lift3'].includes(lift) ||
-    !['pasager', 'defect'].includes(tip) ||
-    !/^\d+$/.test(rawStep)
-  ) {
-    twiml.hangup();
-    return callback(null, twiml);
-  }
-  const step = Number(rawStep);
-
-  // 1. Tehnicianul a confirmat cu tasta 1
-  if (digits === '1') {
-    if (tip === 'pasager') {
-      twiml.play(`${baseUrl}/legatura.mp3`);
-    } else {
-      twiml.play(`${baseUrl}/confirmare_${lift}.mp3`);
+    const rawStep = event.step === undefined ? '0' : String(event.step);
+    if (
+      !['lift1', 'lift2', 'lift3'].includes(lift) ||
+      !['pasager', 'defect'].includes(tip) ||
+      !/^\d+$/.test(rawStep)
+    ) {
       twiml.hangup();
+      return callback(null, twiml);
     }
-    return callback(null, twiml);
-  }
+    const step = Number(rawStep);
 
-  // 2. Gather a primit alta tasta sau a expirat fara raspuns
-  if (event.gatherDone === '1') {
-    if (tip === 'defect') {
-      const tehnicieni = [context.TEHNICIAN_1, context.TEHNICIAN_2].filter(Boolean);
-      const nextStep = step + 1;
-      if (nextStep >= 1 && nextStep < tehnicieni.length) {
-        try {
+    // 1. Tehnicianul a confirmat cu tasta 1
+    if (digits === '1') {
+      if (tip === 'pasager') {
+        twiml.play(`${baseUrl}/legatura.mp3`);
+      } else {
+        twiml.play(`${baseUrl}/confirmare_${lift}.mp3`);
+        twiml.hangup();
+      }
+      return callback(null, twiml);
+    }
+
+    // 2. Gather a expirat fara tasta (timeout) SAU a primit o tasta gresita
+    if (event.gatherDone === '1') {
+      if (tip === 'defect') {
+        const tehnicieni = [context.TEHNICIAN_1, context.TEHNICIAN_2]
+          .map(nr => (nr || '').trim())
+          .filter(nr => /^\+\d{8,15}$/.test(nr));
+
+        const nextStep = step + 1;
+        const callerId = (context.CALLER_ID || '').trim();
+
+        if (nextStep >= 1 && nextStep < tehnicieni.length && /^\+\d{8,15}$/.test(callerId)) {
           const client = context.getTwilioClient();
-          await client.calls.create({
-            url: `${baseUrl}/whisper-confirm?lift=${lift}&tip=defect&step=${nextStep}`,
-            statusCallback: `${baseUrl}/defect-status?lift=${lift}&step=${nextStep + 1}`,
-            statusCallbackEvent: ['completed'],
-            timeout: 25,
-            timeLimit: 60,
-            to: tehnicieni[nextStep],
-            from: context.CALLER_ID
-          });
-        } catch (err) {
-          console.error('Eroare escaladare whisper:', err.message);
+
+          // Idempotency pe CallSid: prevenim escaladarea dubla la retry webhook Twilio
+          let poateEscaladara = true;
+          if (event.CallSid && context.SYNC_SERVICE_SID && context.SYNC_MAP_SID) {
+            try {
+              await client.sync.v1.services(context.SYNC_SERVICE_SID)
+                .syncMaps(context.SYNC_MAP_SID)
+                .syncMapItems.create({
+                  key: `esc-${event.CallSid}`,
+                  data: { step: nextStep },
+                  ttl: 60
+                });
+            } catch (syncErr) {
+              if (syncErr.status === 409) {
+                poateEscaladara = false; // Deja escaladat de un webhook anterior
+              }
+            }
+          }
+
+          if (poateEscaladara) {
+            await client.calls.create({
+              url: `${baseUrl}/whisper-confirm?lift=${lift}&tip=defect&step=${nextStep}`,
+              statusCallback: `${baseUrl}/defect-status?lift=${lift}&step=${nextStep + 1}`,
+              statusCallbackEvent: ['completed'],
+              timeout: 25,
+              timeLimit: 60,
+              to: tehnicieni[nextStep],
+              from: callerId
+            });
+          }
         }
       }
+      twiml.hangup();
+      return callback(null, twiml);
     }
+
+    // 3. Redare mesaj alerta + asteptare confirmare
+    const fisierAlerta = (tip === 'pasager')
+      ? `${baseUrl}/pasager_${lift}.mp3`
+      : `${baseUrl}/defect_${lift}.mp3`;
+
+    const gather = twiml.gather({
+      numDigits: 1,
+      action: `/whisper-confirm?lift=${lift}&tip=${tip}&step=${step}&gatherDone=1`,
+      timeout: 8,
+      actionOnEmptyResult: true
+    });
+    gather.play(fisierAlerta);
+
+    twiml.hangup();
+    return callback(null, twiml);
+  } catch (err) {
+    console.error('Eroare neasteptata in whisper-confirm:', err.message);
     twiml.hangup();
     return callback(null, twiml);
   }
-
-  // 3. Redare mesaj alerta + asteptare confirmare; timeout-ul trimite callback
-  const fisierAlerta = (tip === 'pasager')
-    ? `${baseUrl}/pasager_${lift}.mp3`
-    : `${baseUrl}/defect_${lift}.mp3`;
-
-  const gather = twiml.gather({
-    numDigits: 1,
-    action: `/whisper-confirm?lift=${lift}&tip=${tip}&step=${step}&gatherDone=1`,
-    timeout: 8,
-    actionOnEmptyResult: true
-  });
-  gather.play(fisierAlerta);
-
-  // La timeout, Gather trimite callback-ul cu gatherDone=1.
-  twiml.hangup();
-  return callback(null, twiml);
 };
 
 
@@ -183,16 +210,44 @@ exports.handler = async function(context, event, callback) {
   }
   const step = Number(rawStep);
 
-  // Apelurile raspunse sunt escaladate doar de whisper-confirm.
+  // Apelurile raspunse sunt escaladate doar de whisper-confirm
   const nepreluat = ['no-answer', 'busy', 'failed', 'canceled'].includes(callStatus);
   if (!nepreluat) {
     return callback(null, 'Apel confirmat si finalizat');
   }
 
-  const tehnicieni = [context.TEHNICIAN_1, context.TEHNICIAN_2].filter(Boolean);
+  // Validare stricta E.164 pentru numerele tehnicienilor si CALLER_ID
+  const tehnicieni = [context.TEHNICIAN_1, context.TEHNICIAN_2]
+    .map(nr => (nr || '').trim())
+    .filter(nr => /^\+\d{8,15}$/.test(nr));
+
+  const callerId = (context.CALLER_ID || '').trim();
+  if (!/^\+\d{8,15}$/.test(callerId)) {
+    console.error('CALLER_ID lipsa sau invalid in Environment Variables');
+    return callback(null, 'Configurare CALLER_ID invalida');
+  }
 
   if (step < 1 || step >= tehnicieni.length) {
     return callback(null, 'Toti tehnicienii au fost apelati');
+  }
+
+  // Idempotency pe CallSid: prevenim escaladarea dubla la retry webhook Twilio
+  if (event.CallSid && context.SYNC_SERVICE_SID && context.SYNC_MAP_SID) {
+    try {
+      await client.sync.v1.services(context.SYNC_SERVICE_SID)
+        .syncMaps(context.SYNC_MAP_SID)
+        .syncMapItems.create({
+          key: `status-esc-${event.CallSid}`,
+          data: { step },
+          ttl: 60
+        });
+    } catch (syncErr) {
+      if (syncErr.status === 409) {
+        return callback(null, 'Escaladare deja procesata pentru acest CallSid');
+      }
+      // Daca Sync are o eroare tranzitorie, logam dar continuam apelul de urgenta
+      console.error('Avertisment Sync idempotency in defect-status:', syncErr.message);
+    }
   }
 
   try {
@@ -203,7 +258,7 @@ exports.handler = async function(context, event, callback) {
       timeout: 25,
       timeLimit: 60,
       to: tehnicieni[step],
-      from: context.CALLER_ID
+      from: callerId
     });
     return callback(null, 'Escaladat');
   } catch (err) {
@@ -214,8 +269,6 @@ exports.handler = async function(context, event, callback) {
 
 
 4. functia defect-call - public:
-
-Cooldown-urile persistente folosesc Sync Service `IS4b06037569ff7a8c61e584b31a5ac83e` si Sync Map `MP971bb73951f3bd4899142e0440a58e1d`. Seteaza SID-urile in Environment Variables ca `SYNC_SERVICE_SID` si `SYNC_MAP_SID` pentru `defect-call` si `apel-pasager`.
 
 const COOLDOWN_MS = 120000; // 2 minute protectie anti-spam per ascensor
 
@@ -244,9 +297,19 @@ async function acquireCooldown(client, context, key, cooldownMs) {
   }
 
   if (now - Number(item.data.lastTrigger || 0) < cooldownMs) return null;
+
   try {
     return await items(key).update({ data, ifMatch: item.revision, ttl });
   } catch (err) {
+    // Daca item-ul a expirat prin TTL intre fetch() si update(), il recream
+    if (err.status === 404 || err.code === 20404) {
+      try {
+        return await items.create({ key, data, ttl });
+      } catch (createErr) {
+        if (createErr.status === 409) return null;
+        throw createErr;
+      }
+    }
     if (err.status === 409 || err.status === 412) return null;
     throw err;
   }
@@ -337,9 +400,19 @@ async function acquirePassengerCooldown(client, context, key, cooldownMs) {
   }
 
   if (now - Number(item.data.lastTrigger || 0) < cooldownMs) return null;
+
   try {
     return await items(key).update({ data, ifMatch: item.revision, ttl });
   } catch (err) {
+    // Daca item-ul a expirat prin TTL intre fetch() si update(), il recream
+    if (err.status === 404 || err.code === 20404) {
+      try {
+        return await items.create({ key, data, ttl });
+      } catch (createErr) {
+        if (createErr.status === 409) return null;
+        throw createErr;
+      }
+    }
     if (err.status === 409 || err.status === 412) return null;
     throw err;
   }
