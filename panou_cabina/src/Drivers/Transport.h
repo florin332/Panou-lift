@@ -18,6 +18,12 @@ public:
 };
 
 IByteTransport &instance();
+bool cameraConnect();
+size_t cameraWrite(const uint8_t *data, size_t length);
+int cameraAvailable();
+int cameraRead(uint8_t *buffer, size_t length);
+bool cameraConnected();
+void cameraDisconnect();
 void init();
 void poll();
 

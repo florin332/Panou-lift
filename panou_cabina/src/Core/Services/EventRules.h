@@ -19,6 +19,7 @@ namespace EventRules
     constexpr uint8_t ALARM_SLOT = 1;
     constexpr uint8_t OVERLOAD_SLOT = 2;
     constexpr uint8_t FIRST_RULE_SLOT = 3;
+    constexpr uint8_t RINGBACK_SLOT = 4;
 
     enum class Operator : uint8_t { None, And, Or };
 
@@ -31,7 +32,7 @@ namespace EventRules
     struct Rule {
         uint8_t enabled;
         Operator op;            // None pentru un singur trigger; And/Or obligatoriu pentru 2-3
-        uint8_t slot;           // 03..10 (01/02 rezervate Alarma/Overload)
+        uint8_t slot;           // 03, 05..10 (01/02/04 rezervate)
         uint8_t triggerCount;   // 1..3
         Trigger triggers[MAX_TRIGGERS];
     };
@@ -48,7 +49,7 @@ namespace EventRules
     bool isValid(const Config &candidate);
     // Valideaza si salveaza lotul complet (rules.tmp + rename). false = nimic schimbat.
     bool save(const Config &candidate);
-    // Sloturile Alarma/Overload + sloturile regulilor active (bit = slot).
+    // Sloturile Alarma/Overload/Ringback + sloturile regulilor active (bit = slot).
     uint16_t usedSlotMask();
     // Regula cu un singur trigger Stop (are fallback hardcodat).
     bool isPureStop(const Rule &rule);

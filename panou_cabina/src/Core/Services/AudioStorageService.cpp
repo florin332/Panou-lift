@@ -1046,6 +1046,8 @@ namespace AudioStorageService
                 snprintf(use, sizeof(use), "Alarma");
             } else if (id == EventRules::OVERLOAD_SLOT) {
                 snprintf(use, sizeof(use), "Suprasarcina");
+            } else if (id == EventRules::RINGBACK_SLOT) {
+                snprintf(use, sizeof(use), "Ringback");
             } else {
                 size_t length = 0;
                 for (uint8_t index = 0; index < EventRules::RULE_COUNT; index++) {
@@ -1221,6 +1223,16 @@ namespace AudioStorageService
             return;
         }
         sPendingPlayback.store(tokenBits | eventBits | slot, std::memory_order_release);
+    }
+
+    void requestStop()
+    {
+        const uint16_t token = sNextToken++;
+        if (sNextToken == 0) sNextToken = 1;
+        sCutoffToken.store(token, std::memory_order_release);
+        sPendingPlayback.store(0, std::memory_order_release);
+        sPendingFallback.store(0, std::memory_order_release);
+        Sound::stop();
     }
 
     bool playbackIdle()

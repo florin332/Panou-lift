@@ -1,7 +1,9 @@
 #include "EventEngine.h"
 
 #include "AudioStorageService.h"
+#include "Config.h"
 #include "EventRules.h"
+#include "OpenIPCService.h"
 #include "Pins.h"
 
 #include <Arduino.h>
@@ -11,7 +13,8 @@ namespace EventEngine
     namespace
     {
         enum class TriggerState : uint8_t { Armed, Pending, Satisfied };
-        enum class Playing : uint8_t { None, Alarm, Overload, PureStop, Rule };
+        enum class Playing : uint8_t { None, Alarm, Overload, PureStop, Rule, Ringback };
+        enum class PassengerCallPhase : uint8_t { Idle, PromptPlaying, AwaitingSecondPress, CallActive };
 
         struct RuleRuntime {
             TriggerState triggers[EventRules::MAX_TRIGGERS];
@@ -24,9 +27,19 @@ namespace EventEngine
         uint16_t sPriorityQueue = 0;  // reguli Stop pur declansate (bit = index regula)
         uint16_t sQueue = 0;          // celelalte reguli declansate
         Playing sPlaying = Playing::None;
-        bool sAlarmInput = false;
         bool sOverloadInput = false;
         uint32_t sLastOverloadMs = 0;
+        PassengerCallPhase sPassengerCallPhase = PassengerCallPhase::Idle;
+        uint32_t sPassengerWindowStartedAt = 0;
+        bool sRingbackActive = false;
+        bool sSpeakerOnCamera = false;
+        bool sDefectWasAbnormal = false;
+        bool sDefectReported = false;
+        uint32_t sDefectStartedAt = 0;
+        bool sAlarmInputInitialized = false;
+        bool sAlarmRawHigh = true;
+        bool sAlarmStableHigh = true;
+        uint32_t sAlarmRawChangedAt = 0;
         LiftState sPrevious = {};
         bool sHavePrevious = false;
 
@@ -145,6 +158,42 @@ namespace EventEngine
                 pureStop ? Settings::AudioEvent::Stop : Settings::AudioEvent::None, interrupt);
             sPlaying = pureStop ? Playing::PureStop : Playing::Rule;
         }
+
+        void finishPassengerCall()
+        {
+            if (sRingbackActive) AudioStorageService::requestStop();
+            sRingbackActive = false;
+            sPlaying = Playing::None;
+            if (sSpeakerOnCamera) {
+                digitalWrite(Pins::Relay::SPEAKER_SELECT, HIGH);
+                sSpeakerOnCamera = false;
+            }
+            sPassengerCallPhase = PassengerCallPhase::Idle;
+        }
+
+        bool alarmPressEdge(uint32_t now)
+        {
+            const bool rawHigh = digitalRead(Pins::Inputs::ALARM) == HIGH;
+            if (!sAlarmInputInitialized) {
+                sAlarmInputInitialized = true;
+                sAlarmRawHigh = rawHigh;
+                sAlarmStableHigh = rawHigh;
+                sAlarmRawChangedAt = now;
+                return false;
+            }
+            if (rawHigh != sAlarmRawHigh) {
+                sAlarmRawHigh = rawHigh;
+                sAlarmRawChangedAt = now;
+                return false;
+            }
+            if (sAlarmStableHigh == sAlarmRawHigh ||
+                now - sAlarmRawChangedAt < Config::OpenIPC::BUTTON_DEBOUNCE_MS) {
+                return false;
+            }
+            sAlarmStableHigh = sAlarmRawHigh;
+            return !sAlarmStableHigh;
+        }
+
     }
 
     void reload()
@@ -167,16 +216,78 @@ namespace EventEngine
         if (previous.ocp == Occupancy::Free && current.ocp == Occupancy::Busy) {
             AudioStorageService::requestMappedSlotCheck();
         }
+        if (current.svc == ServiceState::Normal) {
+            sDefectWasAbnormal = false;
+            sDefectReported = false;
+        } else {
+            if (!sDefectWasAbnormal) {
+                sDefectWasAbnormal = true;
+                sDefectStartedAt = now;
+                sDefectReported = false;
+            }
+            if (!sDefectReported && now - sDefectStartedAt >= Config::OpenIPC::DEFECT_DEBOUNCE_MS) {
+                sDefectReported = OpenIPCService::requestDefectCall();
+            }
+        }
         if (sPlaying != Playing::None && AudioStorageService::playbackIdle()) sPlaying = Playing::None;
 
-        // Alarma: prioritate generala; cat timp e activa (intrare + durata sunetului) lantul audio ramane liber.
+        if (sPassengerCallPhase == PassengerCallPhase::PromptPlaying && sPlaying != Playing::Alarm &&
+            AudioStorageService::playbackIdle()) {
+            sPassengerCallPhase = PassengerCallPhase::AwaitingSecondPress;
+            sPassengerWindowStartedAt = now;
+            Serial.println("[INTERCOM] slot 01 ended: 10 second window started");
+        } else if (sPassengerCallPhase == PassengerCallPhase::AwaitingSecondPress &&
+                   now - sPassengerWindowStartedAt >= Config::OpenIPC::PASSENGER_CONFIRM_WINDOW_MS) {
+            sPassengerCallPhase = PassengerCallPhase::Idle;
+            Serial.println("[INTERCOM] confirm window expired");
+        } else if (sPassengerCallPhase == PassengerCallPhase::CallActive) {
+            const OpenIPCService::CallState callState = OpenIPCService::callState();
+            if (callState == OpenIPCService::CallState::Idle) {
+                finishPassengerCall();
+            } else if (callState == OpenIPCService::CallState::Ringing) {
+                AudioStorageService::SlotInfo ringbackInfo = {};
+                if (!sSpeakerOnCamera && sPlaying == Playing::None && AudioStorageService::playbackIdle() &&
+                    AudioStorageService::slotInfo(EventRules::RINGBACK_SLOT, ringbackInfo) &&
+                    ringbackInfo.isValid) {
+                    AudioStorageService::requestPlay(EventRules::RINGBACK_SLOT,
+                                                     Settings::AudioEvent::None, false);
+                    sPlaying = Playing::Ringback;
+                    sRingbackActive = true;
+                }
+            } else if (callState == OpenIPCService::CallState::Answered && !sSpeakerOnCamera) {
+                if (sRingbackActive) {
+                    AudioStorageService::requestStop();
+                    sRingbackActive = false;
+                    sPlaying = Playing::None;
+                }
+                if (AudioStorageService::playbackIdle()) {
+                    digitalWrite(Pins::Relay::SPEAKER_SELECT, LOW);
+                    sSpeakerOnCamera = true;
+                }
+            } else if (callState == OpenIPCService::CallState::Unknown && sRingbackActive) {
+                AudioStorageService::requestStop();
+                sRingbackActive = false;
+                if (sPlaying == Playing::Ringback) sPlaying = Playing::None;
+            }
+        }
+
         const bool alarm = digitalRead(Pins::Inputs::ALARM) == LOW;
-        if (alarm && !sAlarmInput) {
+        const bool alarmPressed = alarmPressEdge(now);
+        if (alarmPressed && sPassengerCallPhase == PassengerCallPhase::Idle) {
             clearAll();
             AudioStorageService::requestPlay(EventRules::ALARM_SLOT, Settings::AudioEvent::Alarm, true);
             sPlaying = Playing::Alarm;
+            sPassengerCallPhase = PassengerCallPhase::PromptPlaying;
+            Serial.println("[INTERCOM] first press: slot 01");
+        } else if (alarmPressed && sPassengerCallPhase == PassengerCallPhase::PromptPlaying) {
+            Serial.println("[INTERCOM] press ignored: slot 01 still playing");
+        } else if (alarmPressed && sPassengerCallPhase == PassengerCallPhase::AwaitingSecondPress) {
+            const bool queued = OpenIPCService::startPassengerCall();
+            Serial.printf("[INTERCOM] second press: call queue %s\n", queued ? "accepted" : "busy");
+            if (queued) sPassengerCallPhase = PassengerCallPhase::CallActive;
         }
-        sAlarmInput = alarm;
+
+        // Alarma: prioritate generala; cat timp e activa (intrare + durata sunetului) lantul audio ramane liber.
         const bool overload = digitalRead(Pins::Inputs::OVERLOAD) == LOW;
         if (alarm || sPlaying == Playing::Alarm) {
             sOverloadInput = overload;
@@ -199,6 +310,11 @@ namespace EventEngine
         }
         sOverloadInput = overload;
         if (overload) {
+            clearAll();
+            return;
+        }
+
+        if (sPassengerCallPhase == PassengerCallPhase::CallActive) {
             clearAll();
             return;
         }

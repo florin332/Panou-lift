@@ -14,6 +14,10 @@
 #define WEB_UI_PASSWORD ""
 #endif
 
+#ifndef OPENIPC_AUTHORIZATION_BASE64
+#define OPENIPC_AUTHORIZATION_BASE64 ""
+#endif
+
 namespace Config
 {
     // =========================================================
@@ -77,12 +81,25 @@ namespace Config
         constexpr uint16_t SERVICE_PORT = 2005;
         constexpr uint32_t DHCP_TIMEOUT_MS = 1500;
         constexpr uint32_t DHCP_RESPONSE_TIMEOUT_MS = 250;
+        constexpr uint16_t RETRANSMISSION_TIMEOUT_MS = 50;
+        constexpr uint8_t RETRANSMISSION_COUNT = 1;
     }
 
     namespace OpenIPC
     {
         constexpr uint8_t CAMERA_IP[4] = {192, 168, 2, 180};
         constexpr uint16_t HTTP_PORT = 80;
+        // Set OPENIPC_AUTHORIZATION_BASE64 in ignored WebAuth.local.h to Base64("root:password").
+        constexpr const char *AUTHORIZATION_BASE64 = OPENIPC_AUTHORIZATION_BASE64;
+        constexpr uint16_t CONNECT_TIMEOUT_MS = 200;
+        constexpr uint16_t RESPONSE_TIMEOUT_MS = 1200;
+        constexpr uint16_t STATUS_POLL_INTERVAL_MS = 600;
+        constexpr uint16_t UNKNOWN_POLL_INTERVAL_MS = 1500;
+        constexpr uint8_t STATUS_FAILURES_BEFORE_UNKNOWN = 5;
+        constexpr uint32_t PASSENGER_CONFIRM_WINDOW_MS = 10000;
+        constexpr uint16_t BUTTON_DEBOUNCE_MS = 30;
+        constexpr uint32_t MAX_CALL_DURATION_MS = 200000;
+        constexpr uint32_t DEFECT_DEBOUNCE_MS = 10000;
     }
 
     namespace Web

@@ -7,7 +7,7 @@
 - Comunicația intercomului este audio bidirecțională. Nu este necesar flux video prin Twilio.
 - Apelurile intercom vor folosi SIP prin Twilio și un singur număr local comun celor trei ascensoare.
 - Apelurile de la ascensoare vor fi prezentate tehnicienilor; fluxul de preluare și robotul vocal vor fi gestionate de Twilio.
-- Logica intercomului nu a fost încă implementată în firmware. Acest document sintetizează cerințele și aspectele de clarificat.
+- Implementarea firmware a început; cerințele actuale și stadiul complet sunt urmărite în `panou-openipc_todo.md`.
 
 ## Hardware confirmat
 
@@ -16,18 +16,19 @@
 - Panoul și camera folosesc același difuzor, selectat prin releu.
 - GP2 (`Pins::Relay::SPEAKER_SELECT`) comandă releul: LOW selectează ieșirea audio a camerei.
 - GP3 este liber; vechile intrări TX_DATA de pe GP2/GP3 și socketul TCP 2006 au fost eliminate.
-- Nivelul GP2 pentru selectarea difuzorului panoului trebuie confirmat la nivelul circuitului releului; se presupune HIGH, complementar cu LOW pentru cameră.
+- Nivelurile GP2 sunt confirmate: HIGH selectează difuzorul panoului, LOW selectează difuzorul camerei; inițializarea la boot folosește HIGH.
 
 ## Flux funcțional agreat
 
 1. În repaus, o apăsare nouă pe GP7 pornește mesajul audio din slotul 1.
 2. Apăsările produse cât timp mesajul se redă sunt ignorate.
 3. După terminarea mesajului începe o fereastră de 10 secunde.
-4. A doua apăsare trebuie să fie o apăsare nouă, cu eliberarea butonului între prima și a doua apăsare.
-5. Dacă a doua apăsare apare în fereastră, GP2 trece LOW pentru a comuta difuzorul pe cameră și se solicită inițierea apelului SIP prin Twilio.
+4. Apăsările suplimentare în timpul unui apel activ sunt ignorate.
+5. Dacă a doua apăsare apare în fereastră, se solicită inițierea apelului SIP; difuzorul panoului rămâne selectat pe durata soneriei.
 6. Dacă expiră cele 10 secunde fără a doua apăsare, secvența revine în repaus. Următoarea apăsare reia fluxul de la mesajul din slotul 1.
 7. Microfonul nu se comută; rămâne permanent la camera SSC30KQ/OpenIPC.
-8. La terminarea apelului, difuzorul trebuie comutat înapoi la panou. Comportamentul așteptat este GP2 HIGH, sub rezerva confirmării nivelului electric și a semnalului de închidere primit de firmware.
+8. La preluarea confirmată (`SIP_ANSWERED`), se oprește ringback-ul și GP2 trece LOW pentru convorbire. La terminarea apelului, difuzorul revine la panou prin GP2 HIGH.
+9. Slotul `04` este rezervat ringback-ului; fragmentul WAV se repetă secvențial numai cât timp statusul este `SIP_RINGING`.
 
 ## Arhitectura de apel — SIP / Twilio
 
@@ -37,10 +38,10 @@
 - Twilio trebuie să primească identitatea ascensorului apelant pentru a completa corect `N` în mesajul vocal.
 - Dacă există deja un apel activ, acesta continuă; apelantului celui de-al doilea ascensor Twilio îi transmite: „Așteptați, apel în curs”.
 - Apelul secundar rămâne în așteptare; politica detaliată a cozii se va stabili ulterior.
-- Trebuie stabilit ce echipament inițiază/gestionează sesiunea SIP (camera, un gateway local sau un serviciu cloud) și cum semnalizează panoul cererea de apel.
+- Pentru versiunea curentă, panoul cere camerei OpenIPC să inițieze apelul SIP prin API-ul HTTP local; integrarea audio SIP/Twilio rămâne de validat cap-coadă.
 - RP2040/W5500 nu trebuie să stocheze credențialele Twilio; mecanismul de autentificare SIP și locația eventualului gateway rămân de stabilit.
 - Trebuie definită legătura audio bidirecțională dintre SIP/Twilio și microfonul/ieșirea audio ale camerei SSC30KQ/OpenIPC.
-- Închiderea apelului trebuie să determine revenirea releului la difuzorul panoului; trebuie definit cum ajunge starea de apel încheiat la panou.
+- Firmware-ul citește starea prin `GET /api/v1/sip/status`; terminarea este acceptată numai cu `idle:true` și `activeLegs:0`.
 - Pentru cele trei unități și numărul comun, trebuie definit cum ajunge ID-ul ascensorului în fluxul Twilio (de exemplu, identitate SIP, Caller ID sau metadate). Mecanismul nu este ales încă.
 - Se dorește numai audio bidirecțional; nu este cerută transmiterea video către operator.
 
@@ -50,13 +51,11 @@
 - Transmiterea ID-ului ascensorului către fluxul Twilio pentru anunțul vocal.
 - Politica detaliată a cozii pentru apelurile aflate în așteptare.
 - Protocolul/codec-ul audio SIP suportat efectiv de camera SSC30KQ/OpenIPC și interconectarea lui cu Twilio.
-- Cum este transmisă starea de apel încheiat către panou pentru revenirea releului.
-- Confirmarea nivelului GP2 care selectează difuzorul panoului și starea releului la pornire/reset.
+- Compatibilitatea efectivă a endpointurilor de apel/status și a răspunsurilor lor pe versiunea instalată de OpenIPC.
 - Comportamentul la apel fără răspuns, ocupat, eșec Twilio, pierderea rețelei sau pierderea alimentării; inclusiv timeout și eventual retry.
-- Confirmarea că a doua apăsare rămâne permisă numai după ce mesajul s-a terminat și în fereastra de 10 secunde; această regulă este înțeleasă ca cerință curentă.
-- Comportamentul butonului în timpul unui apel activ: ignorare, închidere sau apel repetat.
+- Timeout-ul de 200 s și recuperarea statusului după cinci poll-uri eșuate trebuie validate pe hardware.
 
 ## Note de domeniu
 
 - Conform precizării utilizatorului, ascensoarele vizate nu au în prezent intercom, iar această funcție este un add-on auxiliar asociat camerei de supraveghere, nu un înlocuitor pentru un sistem existent de alarmare.
-- Nu s-a solicitat implementare de cod în această etapă; întâi se definitivează cerințele și apoi se sintetizează soluția.
+- Cerințele inițiale sunt păstrate aici; implementarea firmware a început, iar secvența releu/ringback de mai sus înlocuiește ordinea veche.

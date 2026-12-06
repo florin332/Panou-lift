@@ -68,6 +68,7 @@ EthernetServer sServiceServer(Config::Ethernet::SERVICE_PORT);
 EthernetClient sEncoderClient;
 EthernetClient sDeviceClient;
 EthernetClient sServiceClient;
+EthernetClient sCameraClient;
 ByteQueue sEncoderRx;
 ByteQueue sDeviceTx;
 ByteQueue sServiceTx;
@@ -156,6 +157,25 @@ W5500Transport sTransport;
 
 IByteTransport &instance() { return sTransport; }
 
+bool cameraConnect() {
+    sCameraClient.setConnectionTimeout(Config::OpenIPC::CONNECT_TIMEOUT_MS);
+    const IPAddress cameraIp(Config::OpenIPC::CAMERA_IP[0], Config::OpenIPC::CAMERA_IP[1],
+                             Config::OpenIPC::CAMERA_IP[2], Config::OpenIPC::CAMERA_IP[3]);
+    return sCameraClient.connect(cameraIp, Config::OpenIPC::HTTP_PORT) != 0;
+}
+
+size_t cameraWrite(const uint8_t *data, size_t length) {
+    return sCameraClient.write(data, length);
+}
+
+int cameraAvailable() { return sCameraClient.available(); }
+
+int cameraRead(uint8_t *buffer, size_t length) { return sCameraClient.read(buffer, length); }
+
+bool cameraConnected() { return sCameraClient.connected(); }
+
+void cameraDisconnect() { sCameraClient.stop(); }
+
 void init() {
     pinMode(Pins::Ethernet::CS, OUTPUT);
     digitalWrite(Pins::Ethernet::CS, HIGH);
@@ -183,6 +203,8 @@ static void startNetwork() {
         sNetworkReady = true;
     }
     if (!sNetworkReady) return;
+    Ethernet.setRetransmissionTimeout(Config::Ethernet::RETRANSMISSION_TIMEOUT_MS);
+    Ethernet.setRetransmissionCount(Config::Ethernet::RETRANSMISSION_COUNT);
     sEncoderServer.begin();
     sDeviceServer.begin();
     sServiceServer.begin();

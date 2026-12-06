@@ -10,6 +10,7 @@
 #include "DiagnosticService.h"
 #include "ElevatorService.h"
 #include "AudioStorageService.h"
+#include "OpenIPCService.h"
 #include "PresentationController.h"
 #include "SDCard.h"
 #include "Sound.h"
@@ -74,10 +75,13 @@ namespace Application
 {
     void init() {
         initResetButton();
+        pinMode(Pins::Relay::SPEAKER_SELECT, OUTPUT);
+        digitalWrite(Pins::Relay::SPEAKER_SELECT, HIGH);
         ConfigurationService::init();
         AlarmService::init();
         ElevatorService::init();
         DiagnosticService::init();
+        OpenIPCService::init();
         UpdateService::init();
         AudioStorageService::init();
         PresentationController::initCore0();
@@ -113,6 +117,7 @@ namespace Application
         }
 
         PresentationController::pollCore0();
+        OpenIPCService::update();
         AudioStorageService::updateCore0();
         AudioStorageService::update();
         UpdateService::update();

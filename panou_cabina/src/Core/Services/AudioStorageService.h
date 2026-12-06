@@ -67,6 +67,8 @@ namespace AudioStorageService
     // Core 0: cere redarea unui slot; lantul slot -> SD -> fallback hardcodat (fallback None = fara).
     // interrupt opreste imediat orice redare anterioara.
     void requestPlay(uint8_t slot, Settings::AudioEvent fallback, bool interrupt);
+    // Core 0: anuleaza redarile in curs sau in asteptare.
+    void requestStop();
     // Core 0: nicio cerere in curs si nimic nu se reda.
     bool playbackIdle();
     // Core 0: sloturile folosite de evenimente/reguli (bit = slot), pentru "S !" si verificarea S5.

@@ -11,8 +11,8 @@ namespace EventRules
     namespace
     {
         constexpr uint32_t RULES_MAGIC = 0x52554C45UL;  // "RULE"
-        // v2: Alarma/Overload scoase din reguli (sloturi fixe 01/02), regulile folosesc 03-10.
-        constexpr uint16_t RULES_VERSION = 2;
+        // v3: slotul 04 este rezervat ringback-ului.
+        constexpr uint16_t RULES_VERSION = 3;
         constexpr const char *RULES_PATH = "rules.dat";
         constexpr const char *RULES_TEMP_PATH = "rules.tmp";
         // DOAR PENTRU TEST pas 3: 1 = scrie o configuratie exemplu, 2 = corupe rules.dat la boot. Trebuie 0.
@@ -68,7 +68,7 @@ namespace EventRules
 
         bool ruleIsValid(const Rule &rule)
         {
-            if (rule.enabled > 1 || rule.slot < FIRST_RULE_SLOT ||
+            if (rule.enabled > 1 || rule.slot < FIRST_RULE_SLOT || rule.slot == RINGBACK_SLOT ||
                 rule.slot > AudioStorageService::SLOT_COUNT ||
                 rule.triggerCount < 1 || rule.triggerCount > MAX_TRIGGERS) {
                 return false;
@@ -111,20 +111,33 @@ namespace EventRules
             return LittleFS.rename(RULES_TEMP_PATH, RULES_PATH);
         }
 
-        bool readFile(Config &out)
+        bool readFile(Config &out, bool &migrated)
         {
+            migrated = false;
             File in = LittleFS.open(RULES_PATH, "r");
             if (!in) return false;
             RulesFile file = {};
             const bool complete = in.size() == sizeof(file) &&
                 in.read(reinterpret_cast<uint8_t *>(&file), sizeof(file)) == static_cast<int>(sizeof(file));
             in.close();
-            if (!complete || file.magic != RULES_MAGIC || file.version != RULES_VERSION ||
-                file.size != sizeof(RulesFile) || fileCrc(file) != file.crc32 || !isValid(file.config)) {
+            if (!complete || file.magic != RULES_MAGIC || file.size != sizeof(RulesFile) ||
+                fileCrc(file) != file.crc32) return false;
+
+            if (file.version == 2) {
+                out = file.config;
+                migrated = true;
+                for (Rule &rule : out.rules) {
+                    if (rule.slot == RINGBACK_SLOT) {
+                        rule.enabled = 0;
+                        rule.slot = FIRST_RULE_SLOT;
+                    }
+                }
+            } else if (file.version == RULES_VERSION) {
+                out = file.config;
+            } else {
                 return false;
             }
-            out = file.config;
-            return true;
+            return isValid(out);
         }
 
         void applyTestMode()
@@ -202,8 +215,10 @@ namespace EventRules
         if (LittleFS.exists(RULES_TEMP_PATH)) LittleFS.remove(RULES_TEMP_PATH);
         applyTestMode();
         Config loaded = {};
-        if (readFile(loaded)) {
+        bool migrated = false;
+        if (readFile(loaded, migrated)) {
             sConfig = loaded;
+            if (migrated) writeFile(sConfig);
         } else {
             writeFile(sConfig);
         }
@@ -224,7 +239,8 @@ namespace EventRules
 
     uint16_t usedSlotMask()
     {
-        uint16_t mask = static_cast<uint16_t>((1U << ALARM_SLOT) | (1U << OVERLOAD_SLOT));
+        uint16_t mask = static_cast<uint16_t>((1U << ALARM_SLOT) | (1U << OVERLOAD_SLOT) |
+                              (1U << RINGBACK_SLOT));
         for (const Rule &rule : sConfig.rules) {
             if (rule.enabled == 1) mask = static_cast<uint16_t>(mask | (1U << rule.slot));
         }

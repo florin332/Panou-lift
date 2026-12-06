@@ -2,9 +2,22 @@
 
 ## Scop
 
-Acest document planifica integrarea intercomului dintre panoul Marble Pico (RP2040 + W5500) si camera SSC30KQ cu OpenIPC. In aceasta etapa se clarifica si documenteaza implementarea; nu se modifica firmware-ul.
+Acest document urmareste cerintele, deciziile si progresul integrarii intercomului dintre panoul Marble Pico (RP2040 + W5500) si camera SSC30KQ cu OpenIPC.
 
 Nu se transmite video prin panou. Camera gestioneaza sesiunea SIP si comunicarea cu Twilio. Panoul foloseste HTTP local doar pentru control si citirea starii apelului. Confirmarea preluarii prin DTMF `1` ramane in Twilio; firmware-ul nu detecteaza si nu simuleaza tasta `1`.
+
+## Stadiu implementare
+
+- Implementat: client HTTP incremental in serviciul Core 0, configuratia W5500, fluxul de doua apasari si poll-ul starilor SIP.
+- Implementat: ringback pe slotul `04`, revenirea releului la difuzorul panoului la `IDLE` si comutarea la camera numai la `ANSWERED`.
+- Slotul `04` este rezervat; regulile audio v2 care il foloseau sunt dezactivate si mutate la slotul `03` la migrarea configuratiei.
+- Configurat: debounce apel-defect 10 s; dupa 5 poll-uri SIP esuate consecutive starea devine `UNKNOWN`, ringback-ul se opreste si poll-ul continua la 1.5 s; un status valid restabileste starea raportata de camera.
+- Configurat: timeout absolut apel 200 s; expirarea incheie local apelul si rearmeaza fluxul.
+- Configurat: GP7 foloseste debounce de 30 ms; daca serviciul HTTP este temporar ocupat la a doua apasare, fereastra de confirmare ramane activa pentru o noua incercare.
+- Basic Auth este trimis pe call/status/hangup; tokenul Base64 pentru `root:<parola camerei>` trebuie setat local ca `OPENIPC_AUTHORIZATION_BASE64` in `src/Core/Models/WebAuth.local.h`, fisier ignorat de Git. `defect.cgi` nu primeste acest header.
+- Test fizic trecut: ciclul `RINGING` → `ANSWERED` → `IDLE`, inclusiv comutarea releului.
+- Build-ul PlatformIO `marble` trece. Mai raman de testat ringback-ul audio si scenariile de eroare/reconectare.
+- Raman de validat pe camera formatul raspunsurilor HTTP/status, compatibilitatea endpointului hangup, afisarea avariei `UNKNOWN` pe panou si efectul timeout-urilor W5500 asupra celorlalte socketuri.
 
 ## Decizii confirmate
 
@@ -27,14 +40,14 @@ Nu se transmite video prin panou. Camera gestioneaza sesiunea SIP si comunicarea
 
 1. In repaus, prima apasare noua pe GP7 reda mesajul din slotul `01`.
 2. Apasarile din timpul mesajului sunt ignorate. Dupa terminarea redarii incepe fereastra de 10 secunde.
-3. A doua apasare distincta, cu eliberare intre apasari si in fereastra de 10 secunde, cere camerei sa initieze apelul.
+3. A doua apasare distincta in aceasta fereastra cere camerei sa initieze apelul; rebondul GP7 este filtrat la 30 ms.
 4. Cat timp se asteapta raspunsul tehnicianului, difuzorul comun ramane selectat pe panou. Cand statusul camerei este `SIP_RINGING`, panoul reda slotul `04`; cand fragmentul se termina si starea este in continuare `SIP_RINGING`, il cere din nou.
 5. La `SIP_ANSWERED`, panoul opreste ringback-ul si comuta releul la camera pentru convorbire. Twilio continua sa fie singurul care colecteaza si valideaza DTMF `1`.
 6. La incheiere, esec, expirarea timeout-ului sau resetare, panoul opreste orice ringback si revine la difuzorul panoului. Un raspuns invalid sau o eroare de retea nu se interpreteaza ca `SIP_IDLE`.
 7. Daca fereastra de 10 secunde expira fara a doua apasare, secventa revine in repaus fara apel.
 8. Dupa initierea apelului, orice noua apasare pe butonul de alarma este ignorata pe toata durata `SIP_RINGING` si `SIP_ANSWERED`; nu porneste un apel suplimentar si nu intrerupe apelul existent. Butonul se rearmeaza numai dupa terminarea, esecul sau timeout-ul apelului.
 
-Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul comun: nu comuta difuzorul la camera inainte ca apelul sa fie raspuns. Aceasta inlocuieste secventa mai veche din `intercom_todo.md` care comuta releul inainte de initierea apelului; documentul vechi trebuie reconciliat la implementare.
+Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul comun: nu comuta difuzorul la camera inainte ca apelul sa fie raspuns. Aceasta inlocuieste secventa veche din `intercom_todo.md`, care a fost acum actualizat.
 
 ## Apel-defect
 
@@ -42,10 +55,10 @@ Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul
 - In protocol, valoarea bruta `5` inseamna functionare normala si este decodata de firmware ca `ServiceState::Normal`. Logica de aplicatie compara enumul cu `ServiceState::Normal`, nu compara valoarea interna a enumului cu numarul `5`.
 - `Fault`, `Revision`, `Missing` si orice alta valoare decodata diferita de `ServiceState::Normal` sunt anormale. Daca starea anormala persista continuu cel putin durata configurata in `Config.h`, panoul solicita o data apelul-defect prin `GET /cgi-bin/defect.cgi`.
 - Temporizatorul porneste la prima observare a starii anormale, se reseteaza daca starea revine la `Normal` inainte de expirare si se rearmeaza dupa revenirea la `Normal` dupa o alerta declansata. O singura stare anormala continua nu trebuie sa genereze cereri repetate la fiecare ciclu de update.
-- Durata debounce este o constanta de configurare hardcodata in `Config.h`; valoarea concreta se stabileste inainte de implementare si se valideaza pe teren.
+- Durata debounce este o constanta hardcodata in `Config.h`; valoarea aleasa pentru testare este 10 s si trebuie validata pe teren.
 - Apelul-defect nu comuta GP2/releul si nu reda slotul `04`; difuzorul ramane selectat pe panou.
 - Raspunsul HTTP al scriptului camerei poate fi `200 OK` chiar cand rezultatul Twilio din corp indica `429`/cooldown. Clientul trebuie sa citeasca si sa interpreteze corpul conform formatului efectiv al scriptului, nu sa considere doar statusul HTTP drept confirmare a apelului.
-- Politica de retry la eroare de retea sau la raspuns invalid trebuie stabilita separat; retry-ul nu trebuie sa produca apeluri repetate cat timp starea ramane in acelasi episod anormal.
+- Apelul-defect este emis o singura data per episod anormal; retry-ul dupa o eroare HTTP/retea nu este activat.
 
 ## Pasi de implementare
 
@@ -54,14 +67,15 @@ Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul
 - Foloseste nivelurile GP2 confirmate: HIGH pentru difuzorul panoului si LOW pentru difuzorul camerei. Configureaza HIGH ca stare sigura inainte de orice activitate audio sau de retea; comportamentul la boot/reset este deja testat si validat.
 - Pastreaza asocierea fixa a ringback-ului la slotul `04`, independent de continutul WAV. Permite incarcarea, inlocuirea si stergerea WAV-ului prin fluxul normal de administrare a sloturilor, dar nu permite reasignarea slotului la o regula audio.
 - Nu adauga fallback hardcodat pentru slotul `04`. Daca slotul este gol sau invalid si nu exista o sursa WAV recuperabila prin mecanismul normal al sloturilor, ringback-ul ramane mut pana cand slotul este reparat/incarcat din nou.
-- Confirma politica la pierderea statusului camerei: perioada de gratie, timeout total, revenirea releului si daca se trimite comanda hangup.
-- Stabileste valoarea debounce-ului pentru apel-defect si politica de retry daca cererea catre scriptul camerei esueaza; pastreaza cererea unica per episod anormal.
+- Politica de pierdere status implementata: primele 4 poll-uri pastreaza ultima stare; dupa 5 esecuri consecutive starea devine `UNKNOWN`, ringback-ul se opreste, iar poll-ul continua la 1.5 s. Un status valid restabileste automat starea raportata.
+- Timeout-ul absolut implementat este 200 s; expirarea inchide local apelul fara comanda hangup, deoarece endpointul nu este validat.
+- Debounce-ul de apel-defect este 10 s; cererea se emite o singura data per episod anormal, fara retry automat dupa eroare.
 - Pastreaza pentru fiecare panou IP-ul camerei si MAC-ul panoului unice; verifica rezervarile DHCP sau adresele statice din LAN.
 
 ### 1. Configurarea camerei
 
 - Adauga in `Config.h` configuratia camerei pentru imaginea firmware a panoului: IP, port HTTP si timeout-uri.
-- Adauga in `Config.h` constanta hardcodata pentru durata debounce a apelului-defect; nu o expune in Web UI in aceasta versiune.
+- Constanta de debounce pentru apel-defect este 10 s si ramane hardcodata in `Config.h`, fara expunere in Web UI.
 - Pentru panoul testat, valoarea initiala este `192.168.2.180:80`; nu copia aceeasi configuratie IP pentru alte cabine fara verificare.
 - Nu adauga credentiale Twilio in firmware. Panoul apeleaza doar API-ul local al camerei.
 - Pastreaza configurarea Web UI ca etapa ulterioara; daca se adauga, cere autentificare, valideaza octetii IP si persista setarea atomic.
@@ -71,6 +85,7 @@ Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul
 - Integreaza un serviciu dedicat in bucla Core 0 existenta; foloseste `Ethernet_Generic` si infrastructura W5500 curenta, nu un `loop()` sau o initializare Ethernet separata.
 - Implementeaza tranzitii de retea cu timeout-uri si lucru incremental, astfel incat conectarea, citirea raspunsului si poll-ul sa nu blocheze procesarea audio.
 - Trimite `POST /api/v1/sip/call`; trateaza codul HTTP 200 doar ca acceptare a comenzii.
+- Pentru toate endpointurile `/api/v1/*`, adauga `Authorization: Basic <base64(user:parola)>`; citeste tokenul Base64 din configuratia locala ignorata de Git, nu il hardcoda in fisierul sursa.
 - Pentru apel-defect, trimite `GET /cgi-bin/defect.cgi` numai dupa expirarea debounce-ului. Citeste raspunsul complet si nu deduce rezultatul Twilio doar din codul HTTP exterior.
 - Interogheaza periodic `GET /api/v1/sip/status` pe durata apelului. Perioada initiala propusa este 600 ms, apoi se valideaza pe hardware.
 - Citeste raspunsul HTTP complet in limite de buffer si valideaza statusul, lungimea si campurile JSON necesare.
@@ -82,6 +97,7 @@ Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul
 - Pastreaza prima apasare existenta ca declansator al slotului `01`.
 - Adauga stari explicite pentru redarea mesajului initial, asteptarea eliberarii butonului, fereastra de 10 secunde si asteptarea raspunsului SIP.
 - Porneste apelul numai la a doua apasare noua dupa terminarea slotului `01`.
+- Filtreaza rebondul de pe GP7 cu un debounce de 30 ms pentru apasare si eliberare.
 - Ignora apasarile suplimentare in timpul mesajului initial si aplica politica stabilita pentru apasarile din timpul unui apel.
 - Dupa initierea apelului, ignora apasarile butonului in `SIP_RINGING` si `SIP_ANSWERED`; rearmeaza butonul numai dupa iesirea din fluxul apelului.
 - Pastreaza prioritatile existente pentru alarma, overload si regulile audio; defineste explicit cum acestea intrerup sau suspenda ringback-ul.
@@ -114,7 +130,7 @@ Ordinea releului de mai sus este necesara pentru a auzi slotul `04` in difuzorul
 
 ## Criterii de acceptare
 
-- Prima apasare reda doar mesajul local; apelul incepe numai la a doua apasare valida in fereastra de 10 secunde.
+- Prima apasare reda mesajul local; apelul incepe numai la a doua apasare valida in fereastra de 10 secunde de dupa mesaj.
 - Slotul `04` este auzit prin difuzorul comun cat timp starea camerei este `SIP_RINGING`, fara buzzer si fara comutare prematura a releului.
 - Slotul `04` se repeta secvential, nu se suprapune, si se opreste la `SIP_ANSWERED`.
 - Apasarile noi ale butonului de alarma sunt ignorate cat timp apelul este in `SIP_RINGING` sau `SIP_ANSWERED` si butonul se rearmeaza dupa terminarea apelului.
